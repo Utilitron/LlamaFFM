@@ -39,7 +39,13 @@ public class LlmToolGrammar {
                     + "For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n"
                     + "<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>";
             
-            case LLAMA_3, LLAMA4, ORION, OPENCHAT, SOLAR_OPEN ->
+            // The wording of Llama's own template, which asks for "parameters"
+            case LLAMA_3, LLAMA4 ->
+                    "\n\nYou have access to the following functions. To call a function, please respond with JSON for a function call. "
+                    + "Respond in the format {\"name\": function name, \"parameters\": dictionary of argument name and its value}. "
+                    + "Do not use variables.\n\n" + toolsJson;
+            
+            case ORION, OPENCHAT, SOLAR_OPEN ->
                     "\n\n# Tools\nYou have access to these functions." + CALL_FORMAT + "\n" + toolsJson;
             
             // --- THE PHI BLOCK ---

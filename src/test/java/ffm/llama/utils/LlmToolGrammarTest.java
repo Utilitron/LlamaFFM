@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
 class LlmToolGrammarTest {
     
@@ -29,6 +29,14 @@ class LlmToolGrammarTest {
                                 "[TOOL_CALLS]w[ARGS]{}</s>[TOOL_RESULTS]a[/TOOL_RESULTS][TOOL_RESULTS]b[/TOOL_RESULTS]Sunny"),
                         USER),
                 LlmToolGrammar.foldToolResults(List.of(USER, CALL, result("a"), result("b"), ANSWER, USER)));
+    }
+    
+    @Test
+    @DisplayName("Should ask Llama for its own call format")
+    void shouldUseLlamaFormat() {
+        String prompt = LlmToolGrammar.injectTools(TemplateDetector.LlmChatTemplate.LLAMA_3, "[]");
+        assertTrue(prompt.contains("{\"name\": function name, \"parameters\":"));
+        assertFalse(prompt.contains("\"arguments\""));
     }
     
     @Test
