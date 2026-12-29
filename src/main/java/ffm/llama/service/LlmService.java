@@ -20,6 +20,8 @@ import ffm.llama.utils.TemplateDetector;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.BlockingQueue;
@@ -29,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /**
  * High-level LLM service
@@ -116,6 +119,11 @@ public class LlmService implements AutoCloseable {
         try {
             // Check if already loaded
             if (loadedModels.containsKey(modelName)) {
+                // Models are identified by file name, so never answer for a different file
+                String loadedPath = loadedModels.get(modelName).model.getPath();
+                if (!isSameFile(loadedPath, modelPath)) {
+                    throw new IllegalStateException("A different model with this file name is already loaded: " + loadedPath);
+                }
                 if (verbose) System.out.println("Model already loaded: " + modelName);
                 return modelName;
             }
@@ -123,21 +131,17 @@ public class LlmService implements AutoCloseable {
             // Load model
             LlamaModel model = new LlamaModel(modelPath, modelConfig);
             
-            // Determine final config (use default if not provided)
-            ModelConfig finalConfig = modelConfig;
-            if (finalConfig == null) {
-                finalConfig = ModelConfig.Builder.create()
-                        .gpuLayers(model.getLayerCount())
-                        .offloadKvToGpu(true)
-                        .contextSize(model.getTrainContextSize())
-                        .batchSize(512)
-                        .cpuThreads(4)
-                        .flashAttention(true)
-                        .build();
-            }
+            // Without a configuration, the model chose the documented defaults
+            ModelConfig finalConfig = model.getModelConfig();
             
             // Create context pool and register immediately
-            ModelContextPool pool = new ModelContextPool(model, finalConfig, poolSize);
+            ModelContextPool pool;
+            try {
+                pool = new ModelContextPool(model, finalConfig, poolSize);
+            } catch (RuntimeException e) {
+                model.close();
+                throw e;
+            }
             loadedModels.put(modelName, pool);
             
             // Obtain first context for state restore / info (safe – pool is pre‑filled)
@@ -188,6 +192,14 @@ public class LlmService implements AutoCloseable {
         }
     }
     
+    private static boolean isSameFile(String first, String second) {
+        try {
+            return Files.isSameFile(Paths.get(first), Paths.get(second));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+    
     /**
      * Unload a model and free its resources.
      * Does NOT snapshot state (use evictLRU for that).
@@ -228,6 +240,13 @@ public class LlmService implements AutoCloseable {
      * @return The formatted prompt string
      */
     public String applyChatTemplate(String template, List<? extends LlmMessage> history, boolean addAssistant) {
+        return applyChatTemplate(template, history, addAssistant, UnaryOperator.identity());
+    }
+    
+    /**
+     * @param guard Applied to the text of user and tool messages, which the application may not control
+     */
+    private String applyChatTemplate(String template, List<? extends LlmMessage> history, boolean addAssistant, UnaryOperator<String> guard) {
         try (Arena arena = Arena.ofConfined()) {
             String toolDefinitions = null;
             List<LlmMessage> bakedHistory = new ArrayList<>();
@@ -238,9 +257,12 @@ public class LlmService implements AutoCloseable {
                     if (toolDefinitions == null) {
                         toolDefinitions = LlmToolGrammar.injectTools(TemplateDetector.detectTemplate(template), toolMsg.toolDefinitions());
                     }
-                    bakedHistory.add(new ChatMessage(msg.role(), msg.content()));
+                    String content = msg.role() == MessageRole.USER ? guard.apply(msg.content()) : msg.content();
+                    bakedHistory.add(new ChatMessage(msg.role(), content));
                 } else if (msg instanceof ToolMessage toolMsg) {
-                    bakedHistory.add(toolMsg);
+                    bakedHistory.add(new ToolMessage(toolMsg.role(), toolMsg.toolCallId(), toolMsg.toolName(), guard.apply(toolMsg.content())));
+                } else if (msg.role() == MessageRole.USER || msg.role() == MessageRole.TOOL) {
+                    bakedHistory.add(new ChatMessage(msg.role(), guard.apply(msg.content())));
                 } else {
                     bakedHistory.add(msg);
                 }
@@ -263,9 +285,13 @@ public class LlmService implements AutoCloseable {
                 if (!injected) bakedHistory.addFirst(new ChatMessage(MessageRole.SYSTEM, toolDefinitions));
             }
             
-            boolean foldToolResults = LlmToolGrammar.needsToolResultFolding(TemplateDetector.detectTemplate(template));
+            // Without a template, llama.cpp uses ChatML
+            TemplateDetector.LlmChatTemplate detected = template == null
+                    ? TemplateDetector.LlmChatTemplate.CHATML : TemplateDetector.detectTemplate(template);
+            boolean foldToolResults = LlmToolGrammar.needsToolResultFolding(detected);
             boolean endsWithToolResult = !bakedHistory.isEmpty() && bakedHistory.getLast().role() == MessageRole.TOOL;
             if (foldToolResults) bakedHistory = LlmToolGrammar.foldToolResults(bakedHistory);
+            if (LlmToolGrammar.needsToolResultsFromUser(detected)) bakedHistory = LlmToolGrammar.toolResultsFromUser(bakedHistory);
             
             int nativeCount = bakedHistory.size();
             MemorySegment chatArray = arena.allocate(LlamaBindings.CHAT_LAYOUT, nativeCount);
@@ -278,13 +304,14 @@ public class LlmService implements AutoCloseable {
                 MemorySegment currentStruct = chatArray.asSlice(i * LlamaBindings.CHAT_LAYOUT.byteSize());
                 
                 currentStruct.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(msg.role().getValue()));
-                currentStruct.set(ValueLayout.ADDRESS, 8, arena.allocateFrom(msg.content()));
+                currentStruct.set(ValueLayout.ADDRESS, 8, // A C string ends at the first NUL, which would drop the rest of the message
+                        arena.allocateFrom(msg.content().replace("\0", "")));
             }
             
             // First Pass: Get the required buffer size
             int requiredSize = (int) LlamaBindings.llama_chat_apply_template.invokeExact(templateSeg, chatArray, (long) nativeCount, addAssistant, MemorySegment.NULL, 0);
             if (requiredSize < 0)
-                throw new RuntimeException("Template application failed with error code: " + requiredSize);
+                throw new RuntimeException("llama.cpp's built-in templates do not support this model's chat template (error code " + requiredSize + ")");
             
             // Second Pass: Allocate the buffer and fill it
             MemorySegment buffer = arena.allocate(ValueLayout.JAVA_BYTE, requiredSize);
@@ -373,10 +400,11 @@ public class LlmService implements AutoCloseable {
             LlamaSampler.SamplerConfig samplerConfig,
             Consumer<String> callback
     ) {
-        String formattedPrompt = applyChatTemplate(model.getChatTemplate(), conversation, true);
+        String formattedPrompt = applyChatTemplate(
+                model.getChatTemplate(), conversation, true, model.controlTokenGuard()::protect);
         
         // Tokenize prompt
-        int[] promptTokens = model.tokenize(formattedPrompt, true, true);
+        int[] promptTokens = model.tokenizeGuarded(formattedPrompt);
         
         // Get context size from model config
         int contextSize = config.getContextSize();
@@ -392,7 +420,7 @@ public class LlmService implements AutoCloseable {
                 .model(model)
                 .context(ctx)
                 .sampler(samplerConfig)
-                .contextStrategy(ContextStrategy.slidingWindow(contextSize, 0.5, 256))
+                .contextStrategy(ContextStrategy.slidingWindow(contextSize))
                 .verbose(verbose)
                 .build()) {
             
@@ -745,10 +773,15 @@ public class LlmService implements AutoCloseable {
             this.availableContexts = new LinkedBlockingQueue<>(poolSize);
             this.allContexts = ConcurrentHashMap.newKeySet();
             this.lastUsedMs = System.currentTimeMillis();
-            for (int i = 0; i < poolSize; i++) {
-                LlamaContext ctx = new LlamaContext(model, config);
-                availableContexts.offer(ctx);
-                allContexts.add(ctx);
+            try {
+                for (int i = 0; i < poolSize; i++) {
+                    LlamaContext ctx = new LlamaContext(model, config);
+                    availableContexts.offer(ctx);
+                    allContexts.add(ctx);
+                }
+            } catch (RuntimeException e) {
+                close();
+                throw e;
             }
         }
         

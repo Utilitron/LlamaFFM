@@ -15,6 +15,7 @@ import ffm.llama.session.metrics.SessionMetrics;
 import ffm.llama.session.strategy.ContextStrategy;
 import ffm.llama.utils.Utf8StreamDecoder;
 
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -36,6 +37,8 @@ public class GenerationSession implements AutoCloseable {
     
     private int[] cachedTokens;
     private int cachePosition;
+    private int promptTokens;
+    private boolean readyToSample;
     private boolean closed;
     
     private GenerationSession(Builder builder) {
@@ -103,8 +106,10 @@ public class GenerationSession implements AutoCloseable {
             }
             
             // Update session state
-            cachedTokens = tokens.clone();
+            cachedTokens = appendTokens(cachedTokens, tokens);
             cachePosition += processed;
+            if (promptTokens == 0) promptTokens = cachePosition;
+            readyToSample = true;
             
             long elapsedNanos = System.nanoTime() - startNanos;
             metrics.recordPrefill(processed, elapsedNanos);
@@ -124,14 +129,21 @@ public class GenerationSession implements AutoCloseable {
     /**
      * Generate tokens using the configured sampling strategy.
      * Automatically handles context management via the ContextStrategy.
+     * When the strategy discards old tokens, the first prefill (system prompt and question) is kept.
+     * Generation ends early if the context is full and the model does not support discarding tokens.
      *
      * @param callback  Called for each generated token (as string). The string is empty for a token that
      *                  ends in the middle of a character; the token that completes it brings the whole character.
      * @param maxTokens Maximum tokens to generate (0 = unlimited, until EOS)
      * @return Number of tokens generated
+     * @throws IllegalStateException if nothing was prefilled since the session started, was reset or was restored
      */
     public int generate(Consumer<String> callback, int maxTokens) {
         ensureNotClosed();
+        // llama.cpp aborts the process when there is no decoded token to sample after
+        if (!readyToSample) {
+            throw new IllegalStateException("Prefill at least one token before generating");
+        }
         
         long startNanos = System.nanoTime();
         int generated = 0;
@@ -140,8 +152,9 @@ public class GenerationSession implements AutoCloseable {
         try {
             while (maxTokens == 0 || generated < maxTokens) {
                 // Check if context management is needed
-                if (contextStrategy.needsManagement(cachePosition, context)) {
-                    handleContextManagement();
+                if (contextStrategy.needsManagement(cachePosition, context) && !handleContextManagement()) {
+                    if (config.verbose()) System.out.println("[Session] Context full, and this model cannot discard old tokens");
+                    break;
                 }
                 
                 // Sample next token
@@ -210,6 +223,8 @@ public class GenerationSession implements AutoCloseable {
         context.kvCache().clearKvCache();
         cachedTokens = new int[0];
         cachePosition = 0;
+        promptTokens = 0;
+        readyToSample = false;
         metrics.reset();
     }
     
@@ -249,6 +264,8 @@ public class GenerationSession implements AutoCloseable {
         if (success) {
             // Update session state to match restored context
             this.cachePosition = state.getNTokens();
+            this.promptTokens = 0;
+            this.readyToSample = false; // The state holds no logits
             this.cachedTokens = new int[0]; // Unknown tokens - state only stores position
             
             if (config.verbose()) {
@@ -276,35 +293,31 @@ public class GenerationSession implements AutoCloseable {
         }
     }
     
-    private boolean isTerminalToken(int token) {
-        return token == model.getEosToken() || token == model.getEotToken();
+    private static int[] appendTokens(int[] cached, int[] tokens) {
+        int[] all = Arrays.copyOf(cached, cached.length + tokens.length);
+        System.arraycopy(tokens, 0, all, cached.length, tokens.length);
+        return all;
     }
     
-    private void handleContextManagement() {
+    private boolean isTerminalToken(int token) {
+        return model.isEndOfGeneration(token);
+    }
+    
+    /**
+     * @return false if the context is full and no room could be made
+     */
+    private boolean handleContextManagement() {
         ContextStrategy.ManagementAction action = contextStrategy.manage(cachePosition, cachedTokens, context);
         
         switch (action.type()) {
             case SHIFT_LEFT -> {
-                int removed = context.kvCache().shiftContextLeft(action.parameter());
-                if (removed > 0) {
-                    cachePosition -= removed;
-                    // Trim cached tokens array
-                    if (cachedTokens.length > action.parameter()) {
-                        int[] newCache = new int[action.parameter()];
-                        System.arraycopy(cachedTokens, cachedTokens.length - action.parameter(),
-                                newCache, 0, action.parameter());
-                        cachedTokens = newCache;
-                    }
-                    
-                    if (config.verbose()) {
-                        System.out.printf("[Session] Context shifted: removed %d tokens, position now %d%n",
-                                removed, cachePosition);
-                    }
-                }
+                return shiftContext(action.parameter());
             }
             case CLEAR_CACHE -> {
                 context.kvCache().clearKvCache();
+                metrics.recordContextClear();
                 cachePosition = 0;
+                promptTokens = 0;
                 cachedTokens = new int[0];
                 
                 if (config.verbose()) {
@@ -313,6 +326,44 @@ public class GenerationSession implements AutoCloseable {
             }
             case NONE -> { /* nothing */ }
         }
+        return true;
+    }
+    
+    /**
+     * Discard old tokens but keep the prompt, without which the model loses track and repeats itself.
+     *
+     * @param keepTokens Number of tokens to keep in total
+     * @return false if the context is full and no room could be made
+     */
+    private boolean shiftContext(int keepTokens) {
+        int contextSize = context.getModelConfig().getContextSize();
+        boolean full = cachePosition >= contextSize;
+        
+        // Wait until enough was generated to be worth discarding
+        if (!full && cachePosition - promptTokens < contextSize / 4) return true;
+        if (!context.kvCache().canShift()) return !full;
+        
+        // A prompt that nearly fills the context cannot be kept whole
+        int start = promptTokens <= contextSize * 3 / 4 ? promptTokens : contextSize / 4;
+        int count = Math.min(cachePosition - keepTokens, (cachePosition - start) / 2);
+        if (count <= 0) return !full;
+        
+        context.kvCache().discardTokens(start, count);
+        metrics.recordContextShift();
+        cachePosition -= count;
+        promptTokens = start;
+        
+        int end = Math.min(start + count, cachedTokens.length);
+        if (start < end) {
+            int[] kept = Arrays.copyOf(cachedTokens, cachedTokens.length - (end - start));
+            System.arraycopy(cachedTokens, end, kept, start, cachedTokens.length - end);
+            cachedTokens = kept;
+        }
+        
+        if (config.verbose()) {
+            System.out.printf("[Session] Context shifted: removed %d tokens, position now %d%n", count, cachePosition);
+        }
+        return true;
     }
     
     public static class Builder {
@@ -378,17 +429,17 @@ public class GenerationSession implements AutoCloseable {
             if (context == null) {
                 throw new IllegalStateException("Context is required");
             }
+            // Such a context produces embeddings instead of logits, and sampling would end the JVM
+            if (context.getModelConfig() != null && context.getModelConfig().isEmbeddings()) {
+                throw new IllegalStateException("The model was loaded for embeddings and cannot generate text. Load it with embeddings(false)");
+            }
             if (sampler == null) {
                 // Default to greedy sampling
                 sampler = new LlamaSampler(LlamaSampler.SamplerConfig.greedy(), model.vocabPtr());
             }
             if (contextStrategy == null) {
                 // Default to sliding window with 50% keep ratio
-                contextStrategy = ContextStrategy.slidingWindow(
-                        context.getModelConfig().getContextSize(),
-                        0.5,
-                        256
-                );
+                contextStrategy = ContextStrategy.slidingWindow(context.getModelConfig().getContextSize());
             }
             
             return new GenerationSession(this);

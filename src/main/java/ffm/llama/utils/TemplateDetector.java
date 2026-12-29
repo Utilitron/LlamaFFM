@@ -13,6 +13,10 @@ public class TemplateDetector {
     public static LlmChatTemplate detectTemplate(String template) {
         if (template == null || template.isEmpty()) return LlmChatTemplate.UNKNOWN;
         
+        // llama.cpp also accepts the name of a built-in template
+        LlmChatTemplate named = LlmChatTemplate.fromString(template);
+        if (named != LlmChatTemplate.UNKNOWN) return named;
+        
         Predicate<String> contains = template::contains;
         
         // Logic sorted by specificity to avoid false positives

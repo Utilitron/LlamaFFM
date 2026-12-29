@@ -44,4 +44,13 @@ class LlmToolGrammarTest {
     void shouldLeaveOthersUnchanged() {
         assertEquals(List.of(USER, ANSWER, USER), LlmToolGrammar.foldToolResults(List.of(USER, ANSWER, USER)));
     }
+    
+    @Test
+    @DisplayName("Should send each run of results as one user message")
+    void shouldSendResultsFromUser() {
+        assertEquals(List.of(USER, CALL,
+                        new ChatMessage(MessageRole.USER, "<tool_response>\na\n</tool_response>\n<tool_response>\nb\n</tool_response>"),
+                        ANSWER),
+                LlmToolGrammar.toolResultsFromUser(List.of(USER, CALL, result("a"), result("b"), ANSWER)));
+    }
 }

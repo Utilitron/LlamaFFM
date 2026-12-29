@@ -31,6 +31,16 @@ public interface ContextStrategy {
     }
     
     /**
+     * Sliding window with the default settings: keeps half of the context, and shifts when
+     * 256 tokens (an eighth of a small context) are left.
+     *
+     * @param contextSize Total context window size
+     */
+    static ContextStrategy slidingWindow(int contextSize) {
+        return slidingWindow(contextSize, 0.5, Math.min(256, contextSize / 8));
+    }
+    
+    /**
      * No-op strategy: never manages context, will fail when full.
      * Useful for testing or when you know your prompt fits.
      */

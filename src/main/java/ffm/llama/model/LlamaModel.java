@@ -3,6 +3,7 @@ package ffm.llama.model;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.enums.LoadMode;
+import ffm.llama.utils.ControlTokenGuard;
 import ffm.llama.utils.NativeMemoryUtils;
 import ffm.llama.utils.TemplateDetector;
 
@@ -13,7 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.IntStream;
 
 /**
  * Represents a loaded llama.cpp model configuration.
@@ -35,6 +40,7 @@ public class LlamaModel implements AutoCloseable {
     private final int nLayer;
     private final long nParams;
     private final long modelSizeBytes;
+    private volatile ControlTokenGuard controlTokenGuard;
     
     /**
      * Load a model from disk with default configuration
@@ -51,7 +57,8 @@ public class LlamaModel implements AutoCloseable {
      */
     public LlamaModel(String path, ModelConfig modelConfig) {
         this.modelPath = path;
-        this.modelArena = Arena.ofConfined();
+        // Shared, so that the model can be closed from another thread, such as a shutdown hook
+        this.modelArena = Arena.ofShared();
         
         try {
             // Allocate path string in model's arena
@@ -258,6 +265,18 @@ public class LlamaModel implements AutoCloseable {
     }
     
     /**
+     * Whether a token ends generation. A model can have more of these than its EOS and EOT tokens.
+     */
+    public boolean isEndOfGeneration(int tokenId) {
+        ensureNotClosed();
+        try {
+            return (boolean) LlamaBindings.llama_vocab_is_eog.invoke(vocabPtr, tokenId);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to check for end of generation", t);
+        }
+    }
+    
+    /**
      * Get newline token ID
      */
     public int getNewlineToken() {
@@ -337,6 +356,42 @@ public class LlamaModel implements AutoCloseable {
     }
     
     /**
+     * Get the guard that keeps this model's control tokens in message text from being read as real ones
+     */
+    public ControlTokenGuard controlTokenGuard() {
+        ensureNotClosed();
+        if (controlTokenGuard == null) controlTokenGuard = new ControlTokenGuard(findControlTokens());
+        return controlTokenGuard;
+    }
+    
+    private List<String> findControlTokens() {
+        // LLAMA_TOKEN_ATTR_UNKNOWN and LLAMA_TOKEN_ATTR_CONTROL: the tokens only parsed when "special" is set
+        int parsedAsSpecial = 1 | 8;
+        List<String> tokens = new ArrayList<>();
+        try {
+            for (int token = 0; token < nVocab; token++) {
+                int attributes = (int) LlamaBindings.llama_vocab_get_attr.invokeExact(vocabPtr, token);
+                if ((attributes & parsedAsSpecial) != 0) tokens.add(tokenToString(token));
+            }
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read control tokens", t);
+        }
+        return tokens;
+    }
+    
+    /**
+     * Tokenize a formatted prompt whose message text went through {@link #controlTokenGuard()}
+     */
+    public int[] tokenizeGuarded(String prompt) {
+        String[] parts = ControlTokenGuard.split(prompt);
+        IntStream tokens = Arrays.stream(tokenize(parts[0], true, true));
+        for (int i = 1; i < parts.length; i++) {
+            tokens = IntStream.concat(tokens, Arrays.stream(tokenize(parts[i], false, true)));
+        }
+        return tokens.toArray();
+    }
+    
+    /**
      * Convert a single token ID to its string representation.
      * A token can hold only part of a character: to join tokens into text, decode {@link #tokenToBytes}
      * with a {@link ffm.llama.utils.Utf8StreamDecoder}, or use {@link #detokenize}.
@@ -350,6 +405,7 @@ public class LlamaModel implements AutoCloseable {
      */
     public byte[] tokenToBytes(int tokenId) {
         ensureNotClosed();
+        requireValidToken(tokenId);
         try (Arena tempArena = Arena.ofConfined()) {
             // llama_token_to_piece signature:
             // int32_t llama_token_to_piece(vocab, token, buf, length, lstrip, special)
@@ -380,12 +436,7 @@ public class LlamaModel implements AutoCloseable {
      */
     public String detokenize(int[] tokens, boolean special, boolean unparse) {
         ensureNotClosed();
-        // Reject invalid token IDs before touching native code
-        for (int token : tokens) {
-            if (token < 0 || token >= nVocab) {
-                throw new IllegalArgumentException("Invalid token ID: " + token);
-            }
-        }
+        for (int token : tokens) requireValidToken(token);
         
         try (Arena tempArena = Arena.ofConfined()) {
             // Allocate token array
@@ -394,28 +445,37 @@ public class LlamaModel implements AutoCloseable {
                 tokenSeg.setAtIndex(ValueLayout.JAVA_INT, i, tokens[i]);
             }
             
-            // Allocate output buffer
             int bufSize = tokens.length * 8 + 256;
-            MemorySegment textBuf = tempArena.allocate(bufSize);
-            
-            // Call llama_detokenize
-            int len = (int) LlamaBindings.llama_detokenize.invoke(
-                    vocabPtr,
-                    tokenSeg,
-                    tokens.length,
-                    textBuf,
-                    bufSize,
-                    special,
-                    unparse
-            );
-            
-            if (len < 0) {
-                throw new RuntimeException("Detokenization failed with code: " + len);
+            while (true) {
+                MemorySegment textBuf = tempArena.allocate(bufSize);
+                
+                // Call llama_detokenize
+                int len = (int) LlamaBindings.llama_detokenize.invoke(
+                        vocabPtr,
+                        tokenSeg,
+                        tokens.length,
+                        textBuf,
+                        bufSize,
+                        special,
+                        unparse
+                );
+                if (len >= 0) return NativeMemoryUtils.readCStringExact(textBuf, len);
+                
+                // A negative result is the size the text needs
+                if (-len <= bufSize) throw new RuntimeException("Detokenization failed with code: " + len);
+                bufSize = -len;
             }
-            
-            return NativeMemoryUtils.readCStringExact(textBuf, len);
         } catch (Throwable t) {
             throw new RuntimeException("Failed to detokenize", t);
+        }
+    }
+    
+    /**
+     * Reject invalid token IDs before touching native code, which would end the JVM
+     */
+    private void requireValidToken(int token) {
+        if (token < 0 || token >= nVocab) {
+            throw new IllegalArgumentException("Invalid token ID: " + token);
         }
     }
     

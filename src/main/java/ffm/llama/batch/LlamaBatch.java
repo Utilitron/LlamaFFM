@@ -74,7 +74,7 @@ public class LlamaBatch implements AutoCloseable {
             // Verify seq_id pointers are properly allocated by llama_batch_init
             for (int i = 0; i < maxTokens; i++) {
                 MemorySegment inner = seqIdPtr.getAtIndex(ValueLayout.ADDRESS, i);
-                if (inner == MemorySegment.NULL) {
+                if (inner.equals(MemorySegment.NULL)) {
                     throw new IllegalStateException("Internal seq_id pointer is NULL for index " + i);
                 }
             }
@@ -266,7 +266,7 @@ public class LlamaBatch implements AutoCloseable {
             long size,
             String fieldName
     ) {
-        if (raw == null || raw == MemorySegment.NULL) {
+        if (raw == null || raw.equals(MemorySegment.NULL)) {
             throw new IllegalStateException(
                     "Native pointer is NULL for field: " + fieldName
             );

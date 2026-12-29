@@ -18,6 +18,10 @@ public class LlmToolGrammar {
     /** End marker the Mistral templates write after each assistant message */
     public static final String MISTRAL_EOS = "</s>";
     
+    /** Tells models without a format of their own how to write a call */
+    private static final String CALL_FORMAT =
+            " To call a function, reply with only a JSON object: {\"name\": <function-name>, \"arguments\": <args-json-object>}";
+    
     public static String injectTools(LlmChatTemplate template, String toolsJson) {
         if (toolsJson == null || toolsJson.isEmpty()) return "";
         
@@ -29,29 +33,36 @@ public class LlmToolGrammar {
                     "[AVAILABLE_TOOLS]" + toolsJson.trim() + "[/AVAILABLE_TOOLS]";
             
             // --- THE LLAMA & CHATML BLOCK ---
-            case LLAMA_3, LLAMA4, CHATML, ORION, OPENCHAT, SOLAR_OPEN ->
-                    "\n\n# Tools\nYou have access to these functions. To call one, respond with JSON.\n" + toolsJson;
+            // The format Qwen models are trained on
+            case CHATML -> "\n\n# Tools\n\nYou may call one or more functions to assist with the user query.\n\n"
+                    + "You are provided with function signatures within <tools></tools> XML tags:\n<tools>\n" + toolsJson + "\n</tools>\n\n"
+                    + "For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n"
+                    + "<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>";
+            
+            case LLAMA_3, LLAMA4, ORION, OPENCHAT, SOLAR_OPEN ->
+                    "\n\n# Tools\nYou have access to these functions." + CALL_FORMAT + "\n" + toolsJson;
             
             // --- THE PHI BLOCK ---
-            case PHI_3, PHI_4 -> "\n\n## Tools\nAvailable for use when necessary:\n" + toolsJson;
+            case PHI_3, PHI_4 -> "\n\n## Tools\nAvailable for use when necessary:\n" + toolsJson + "\n" + CALL_FORMAT;
             
             // --- THE DEEPSEEK BLOCK ---
-            case DEEPSEEK, DEEPSEEK_2, DEEPSEEK_3 -> "\nTools available:\n" + toolsJson + "\n\n";
+            case DEEPSEEK, DEEPSEEK_2, DEEPSEEK_3 -> "\nTools available:\n" + toolsJson + "\n" + CALL_FORMAT + "\n\n";
             
             // --- THE COMMAND-R BLOCK ---
-            case COMMAND_R -> "\n<TOOL_DEFINITION>\n" + toolsJson + "\n</TOOL_DEFINITION>";
+            case COMMAND_R -> "\n<TOOL_DEFINITION>\n" + toolsJson + "\n</TOOL_DEFINITION>\n"
+                    + "To call tools, reply with only: <|START_ACTION|>[{\"tool_call_id\": \"0\", \"tool_name\": <tool-name>, \"parameters\": <args-json-object>}]<|END_ACTION|>";
             
             // --- THE IBM GRANITE BLOCK ---
-            case GRANITE_3_X, GRANITE_4_0 -> "\n<tools>\n" + toolsJson + "\n</tools>";
+            case GRANITE_3_X, GRANITE_4_0 -> "\n<tools>\n" + toolsJson + "\n</tools>\n" + CALL_FORMAT;
             
             // --- THE CHATGLM & BAILING BLOCK ---
             case CHATGLM_3, CHATGLM_4, GLMEDGE, BAILING, BAILING2, BAILING_THINK, HUNYUAN_MOE, HUNYUAN_DENSE ->
-                    "\n[TOOL_DEFINITION]\n" + toolsJson + "\n[/TOOL_DEFINITION]";
+                    "\n[TOOL_DEFINITION]\n" + toolsJson + "\n[/TOOL_DEFINITION]\n" + CALL_FORMAT;
             
             // --- THE OPENAI_MOE / GPT-OSS BLOCK ---
-            case OPENAI_MOE -> "## Functions\n\n" + toolsJson + "\n\n";
+            case OPENAI_MOE -> "## Functions\n\n" + toolsJson + "\n" + CALL_FORMAT + "\n\n";
             
-            default -> "\n\nAvailable tools:\n" + toolsJson + "\n";
+            default -> "\n\nAvailable tools:\n" + toolsJson + "\n" + CALL_FORMAT + "\n";
         };
     }
     
@@ -63,6 +74,39 @@ public class LlmToolGrammar {
             case MISTRAL_V1, MISTRAL_V3, MISTRAL_V3_TEKKEN, MISTRAL_V7, MISTRAL_V7_TEKKEN -> true;
             default -> false;
         };
+    }
+    
+    /**
+     * Whether tool results must be sent as user messages. ChatML models such as Qwen are trained that way.
+     * For the other templates, llama.cpp drops tool messages or writes them as the model's own words.
+     */
+    public static boolean needsToolResultsFromUser(LlmChatTemplate template) {
+        return switch (template) {
+            case CHATML, LLAMA_2, LLAMA_2_SYS, LLAMA_2_SYS_BOS, LLAMA_2_SYS_STRIP, ORION, VICUNA, VICUNA_ORCA,
+                 DEEPSEEK, DEEPSEEK_2, DEEPSEEK_3, DEEPSEEK_OCR, COMMAND_R, MINICPM, EXAONE_3, RWKV_WORLD,
+                 GIGACHAT, YANDEX, SMOLVLM, HUNYUAN_DENSE, GROK_2 -> true;
+            default -> false;
+        };
+    }
+    
+    /**
+     * Turn each run of tool results into one user message
+     */
+    public static List<LlmMessage> toolResultsFromUser(List<? extends LlmMessage> history) {
+        List<LlmMessage> converted = new ArrayList<>();
+        boolean afterResult = false;
+        for (LlmMessage message : history) {
+            boolean isResult = message.role() == MessageRole.TOOL;
+            if (isResult) {
+                String result = "<tool_response>\n" + message.content() + "\n</tool_response>";
+                String previous = afterResult ? converted.removeLast().content() + "\n" : "";
+                converted.add(new ChatMessage(MessageRole.USER, previous + result));
+            } else {
+                converted.add(message);
+            }
+            afterResult = isResult;
+        }
+        return converted;
     }
     
     /**

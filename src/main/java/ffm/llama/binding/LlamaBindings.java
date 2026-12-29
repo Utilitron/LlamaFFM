@@ -195,6 +195,8 @@ public class LlamaBindings {
     public static final MethodHandle llama_vocab_bos;
     public static final MethodHandle llama_vocab_eos;
     public static final MethodHandle llama_vocab_eot;
+    public static final MethodHandle llama_vocab_is_eog;
+    public static final MethodHandle llama_vocab_get_attr;
     
     // ============================================================================
     // VOCAB
@@ -258,6 +260,7 @@ public class LlamaBindings {
     public static final MethodHandle llama_memory_seq_add;
     public static final MethodHandle llama_memory_seq_div;
     public static final MethodHandle llama_memory_seq_pos_max;
+    public static final MethodHandle llama_memory_can_shift;
     public static final MethodHandle llama_state_get_size;
     public static final MethodHandle llama_state_get_data;
     public static final MethodHandle llama_state_set_data;
@@ -383,6 +386,16 @@ public class LlamaBindings {
             llama_vocab_eos = linker.downcallHandle(
                     lookup.find("llama_vocab_eos").orElseThrow(),
                     FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_get_attr = linker.downcallHandle(
+                    lookup.find("llama_vocab_get_attr").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
+            );
+            
+            llama_vocab_is_eog = linker.downcallHandle(
+                    lookup.find("llama_vocab_is_eog").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
             );
             
             llama_vocab_eot = linker.downcallHandle(
@@ -580,6 +593,11 @@ public class LlamaBindings {
                     lookup.find("llama_memory_seq_div").orElseThrow(),
                     FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
                             ValueLayout.JAVA_INT, ValueLayout.JAVA_INT)
+            );
+            
+            llama_memory_can_shift = linker.downcallHandle(
+                    lookup.find("llama_memory_can_shift").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS)
             );
             
             llama_memory_seq_pos_max = linker.downcallHandle(

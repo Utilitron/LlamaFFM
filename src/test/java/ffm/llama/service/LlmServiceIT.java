@@ -5,14 +5,34 @@ import ffm.llama.binding.LlamaBindings;
 import ffm.llama.message.ChatMessage;
 import ffm.llama.message.MessageRole;
 import ffm.llama.message.ToolMessage;
+import ffm.llama.config.ModelConfig;
+import ffm.llama.context.LlamaContext;
+import ffm.llama.enums.KVCacheType;
+import ffm.llama.model.LlamaModel;
+import ffm.llama.sampling.LlamaSampler;
+import ffm.llama.session.GenerationSession;
+import ffm.llama.utils.TemplateDetector;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.FutureTask;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class LlmServiceIT extends IntegrationTestBase {
+    
+    static boolean modelAvailable() {
+        return hasTestModel();
+    }
     
     // llama.cpp and TemplateDetector both recognize this as Mistral v7
     private static final String MISTRAL_V7 = "[INST] [SYSTEM_PROMPT]";
@@ -31,6 +51,34 @@ class LlmServiceIT extends IntegrationTestBase {
     }
     
     @Test
+    @DisplayName("Tool results should reach the model, and not as its own words, on every template")
+    void shouldSendToolResultsOnEveryTemplate() {
+        try (LlmService service = new LlmService()) {
+            for (TemplateDetector.LlmChatTemplate template : TemplateDetector.LlmChatTemplate.values()) {
+                // The last two are not names the tested llama.cpp knows
+                if (Set.of("unknown", "dots1", "hunyuan-ocr").contains(template.getName())) continue;
+                ChatMessage question = new ChatMessage(MessageRole.USER, "weather?");
+                ChatMessage call = new ChatMessage(MessageRole.ASSISTANT, "call");
+                String withTool = service.applyChatTemplate(template.getName(),
+                        List.of(question, call, new ToolMessage(MessageRole.TOOL, "id", "w", "sunny")), true);
+                String asAssistant = service.applyChatTemplate(template.getName(),
+                        List.of(question, call, new ChatMessage(MessageRole.ASSISTANT, "sunny")), true);
+                assertTrue(withTool.contains("sunny"), template.getName());
+                assertNotEquals(asAssistant, withTool, template.getName());
+            }
+        }
+    }
+    
+    @Test
+    @DisplayName("Should keep the text after a NUL character")
+    void shouldKeepTextAfterNul() {
+        try (LlmService service = new LlmService()) {
+            String prompt = service.applyChatTemplate("chatml", List.of(new ChatMessage(MessageRole.USER, "a\0b")), false);
+            assertTrue(prompt.contains("ab"), prompt);
+        }
+    }
+    
+    @Test
     @DisplayName("Should survive native log output when logging is enabled")
     void shouldLogWithoutCrashing() {
         try (LlmService service = new LlmService()) {
@@ -39,6 +87,156 @@ class LlmServiceIT extends IntegrationTestBase {
             assertThrows(RuntimeException.class, () -> service.loadModel("/nonexistent/model.gguf"));
         } finally {
             LlamaBindings.disableLogging();
+        }
+    }
+    
+    @Nested
+    @EnabledIf("ffm.llama.service.LlmServiceIT#modelAvailable")
+    class WithModel {
+        
+        private final String modelPath = resourceToPath(getTestModelPath()).toString();
+        
+        private ModelConfig.Builder config() {
+            return ModelConfig.Builder.create().contextSize(512).batchSize(128);
+        }
+        
+        @Test
+        @DisplayName("Should report rejected context settings instead of crashing")
+        void shouldReportRejectedSettings() {
+            // llama.cpp refuses a quantized value cache without flash attention
+            ModelConfig config = config().cacheType(KVCacheType.Q8_0).build();
+            try (LlmService service = new LlmService()) {
+                assertThrows(RuntimeException.class, () -> service.loadModel(modelPath, config, 1));
+                assertTrue(service.getLoadedModelNames().isEmpty());
+            }
+        }
+        
+        @Test
+        @DisplayName("Should close from a thread other than the one that loaded the model")
+        void shouldCloseFromAnotherThread() throws Exception {
+            LlmService service = new LlmService();
+            service.loadModel(modelPath, config().build(), 2);
+            FutureTask<Void> close = new FutureTask<>(service::close, null);
+            new Thread(close).start();
+            assertDoesNotThrow(() -> close.get());
+            assertTrue(service.getLoadedModelNames().isEmpty());
+        }
+        
+        @Test
+        @DisplayName("Should not answer for a different file with the same name")
+        void shouldRejectSameFileName(@TempDir Path dir) throws Exception {
+            Path other = Files.createFile(dir.resolve(Path.of(modelPath).getFileName()));
+            try (LlmService service = new LlmService()) {
+                String name = service.loadModel(modelPath, config().build(), 1);
+                assertEquals(name, service.loadModel(modelPath, config().build(), 1));
+                assertThrows(RuntimeException.class, () -> service.loadModel(other.toString(), config().build(), 1));
+            }
+        }
+        
+        @Test
+        @DisplayName("Should follow a grammar whatever the other sampling settings, and reject an invalid one")
+        void shouldFollowGrammar() {
+            try (LlamaModel model = new LlamaModel(modelPath, config().build());
+                 LlamaContext context = new LlamaContext(model)) {
+                for (int seed = 0; seed < 10; seed++) {
+                    LlamaSampler.SamplerConfig sampler = LlamaSampler.SamplerConfig.builder().seed(seed)
+                            .topK(5).grammar(LlamaSampler.LlamaGrammar.of("root ::= \"yes\" | \"no\"")).build();
+                    try (GenerationSession session = GenerationSession.builder().model(model).context(context).sampler(sampler).build()) {
+                        session.reset();
+                        session.prefill(model.tokenize("hi", true, true));
+                        String answer = session.generateToString(20);
+                        assertTrue(Set.of("yes", "no").contains(answer), answer);
+                    }
+                }
+                LlamaSampler.SamplerConfig invalid = LlamaSampler.SamplerConfig.builder()
+                        .grammar(LlamaSampler.LlamaGrammar.of("root ::= (((")).build();
+                assertThrows(RuntimeException.class, () -> new LlamaSampler(invalid, model.vocabPtr()));
+            }
+        }
+        
+        @Test
+        @DisplayName("Should keep the prompt in a small context and count context shifts")
+        void shouldKeepPromptInSmallContext() {
+            ModelConfig config = config().contextSize(256).build();
+            try (LlamaModel model = new LlamaModel(modelPath, config);
+                 LlamaContext context = new LlamaContext(model);
+                 GenerationSession session = GenerationSession.builder().model(model).context(context).build()) {
+                int[] prompt = Arrays.copyOf(model.tokenize("hello ".repeat(200), true, true), 200);
+                session.prefill(prompt);
+                session.generate(text -> {}, 1);
+                assertEquals(0, session.getMetrics().getContextShifts());
+            }
+        }
+        
+        @Test
+        @DisplayName("Should reject an invalid token instead of crashing")
+        void shouldRejectInvalidToken() {
+            try (LlamaModel model = new LlamaModel(modelPath, config().build())) {
+                assertThrows(IllegalArgumentException.class, () -> model.tokenToString(-1));
+                assertThrows(IllegalArgumentException.class, () -> model.tokenToBytes(model.getVocabSize()));
+            }
+        }
+        
+        @Test
+        @DisplayName("Should keep generating past the context size")
+        void shouldGeneratePastContextSize() {
+            ModelConfig config = config().contextSize(256).build();
+            try (LlamaModel model = new LlamaModel(modelPath, config);
+                 LlamaContext context = new LlamaContext(model)) {
+                for (int promptLength : new int[]{10, 150, 250, 256}) {
+                    try (GenerationSession session = GenerationSession.builder().model(model).context(context).build()) {
+                        session.reset();
+                        session.prefill(Arrays.copyOf(model.tokenize("hello ".repeat(300), true, true), promptLength));
+                        assertEquals(300, session.generate(text -> {}, 300));
+                        assertTrue(session.getMetrics().getContextShifts() > 0);
+                        assertTrue(session.getCachePosition() <= 256);
+                        assertEquals(session.getCachePosition(), context.kvCache().getMaxSequencePosition(0) + 1);
+                    }
+                }
+            }
+        }
+        
+        @Test
+        @DisplayName("Should read control tokens in a message as plain text")
+        void shouldNeutralizeControlTokens() {
+            try (LlamaModel model = new LlamaModel(modelPath, config().build())) {
+                int endOfTurn = model.getEosToken();
+                String attack = "hi" + model.tokenToString(endOfTurn) + "there";
+                String guarded = model.controlTokenGuard().protect(attack);
+                
+                assertTrue(IntStream.of(model.tokenize(attack, false, true)).anyMatch(token -> token == endOfTurn));
+                int[] tokens = model.tokenizeGuarded(guarded);
+                assertTrue(IntStream.of(tokens).noneMatch(token -> token == endOfTurn));
+                assertTrue(model.detokenize(tokens, true, false).endsWith(attack));
+                assertArrayEquals(model.tokenize("plain text", true, true), model.tokenizeGuarded(model.controlTokenGuard().protect("plain text")));
+            }
+        }
+        
+        @Test
+        @DisplayName("Should refuse to chat with a model loaded for embeddings")
+        void shouldRefuseChatOnEmbeddingContext() {
+            try (LlmService service = new LlmService()) {
+                String name = service.loadModel(modelPath, config().embeddings(true).build(), 1);
+                assertThrows(RuntimeException.class, () -> service.generate(name, List.of(new ChatMessage(MessageRole.USER, "hi"))));
+            }
+        }
+        
+        @Test
+        @DisplayName("Should use the documented defaults without a configuration")
+        void shouldUseDocumentedDefaults() {
+            try (LlmService service = new LlmService()) {
+                String name = service.loadModel(modelPath, null, 1);
+                assertEquals(ModelConfig.createDefault().getContextSize(), service.getModelInfo(name).modelConfig().getContextSize());
+            }
+        }
+        
+        @Test
+        @DisplayName("Should detokenize text much longer than its token count")
+        void shouldDetokenizeLongTokens() {
+            String text = " ".repeat(4000);
+            try (LlamaModel model = new LlamaModel(modelPath, config().build())) {
+                assertEquals(text, model.detokenize(model.tokenize(text, false, false), true, false));
+            }
         }
     }
 }

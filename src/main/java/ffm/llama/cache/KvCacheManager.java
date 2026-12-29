@@ -27,7 +27,7 @@ public class KvCacheManager {
      */
     private MemorySegment getMemoryHandle() {
         try {
-            if (ctx == null || ctx == MemorySegment.NULL) {
+            if (ctx == null || ctx.equals(MemorySegment.NULL)) {
                 return MemorySegment.NULL;
             }
             return (MemorySegment) LlamaBindings.llama_get_memory.invoke(ctx);
@@ -41,7 +41,7 @@ public class KvCacheManager {
      * Use when starting a fresh conversation
      */
     public void clearKvCache() {
-        if (this.ctx == null || this.ctx == MemorySegment.NULL) {
+        if (this.ctx == null || this.ctx.equals(MemorySegment.NULL)) {
             // Log or silently return if the context isn't active
             return;
         }
@@ -76,19 +76,38 @@ public class KvCacheManager {
         }
         
         int tokensToRemove = currentTokens - keepTokens;
-        
-        // posEnd is exclusive
-        removeKvCacheTokens(0, 0, tokensToRemove);
-        
-        // shift surviving tokens back to zero
-        shiftKvCacheSequence(
-                0,
-                tokensToRemove,
-                currentTokens,
-                -tokensToRemove
-        );
-        
+        discardTokens(0, tokensToRemove);
         return tokensToRemove;
+    }
+    
+    /**
+     * Discard a range of tokens and move the ones after it back to close the gap
+     *
+     * @param start First position to discard
+     * @param count Number of tokens to discard
+     * @throws IllegalStateException if this model does not support it, see {@link #canShift()}
+     */
+    public void discardTokens(int start, int count) {
+        // llama.cpp aborts the process when asked to shift a cache that cannot be shifted
+        if (!canShift()) {
+            throw new IllegalStateException("This model does not support discarding tokens from its context");
+        }
+        int end = getMaxSequencePosition(0) + 1;
+        
+        // The end position is exclusive
+        removeKvCacheTokens(0, start, start + count);
+        shiftKvCacheSequence(0, start + count, end, -count);
+    }
+    
+    /**
+     * Whether the positions in this cache can be shifted
+     */
+    public boolean canShift() {
+        try {
+            return (boolean) LlamaBindings.llama_memory_can_shift.invoke(getMemoryHandle());
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to check whether the KV cache can shift", t);
+        }
     }
     
     /**
