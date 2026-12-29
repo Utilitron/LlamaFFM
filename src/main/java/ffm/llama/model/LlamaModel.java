@@ -3,6 +3,7 @@ package ffm.llama.model;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.enums.LoadMode;
+import ffm.llama.utils.ControlTokenGuard;
 import ffm.llama.utils.NativeMemoryUtils;
 import ffm.llama.utils.TemplateDetector;
 
@@ -13,7 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.IntStream;
 
 /**
  * Represents a loaded llama.cpp model configuration.
@@ -35,6 +40,7 @@ public class LlamaModel implements AutoCloseable {
     private final int nLayer;
     private final long nParams;
     private final long modelSizeBytes;
+    private volatile ControlTokenGuard controlTokenGuard;
     
     /**
      * Load a model from disk with default configuration
@@ -347,6 +353,42 @@ public class LlamaModel implements AutoCloseable {
         } catch (Throwable t) {
             throw new RuntimeException("Failed to tokenize: " + text, t);
         }
+    }
+    
+    /**
+     * Get the guard that keeps this model's control tokens in message text from being read as real ones
+     */
+    public ControlTokenGuard controlTokenGuard() {
+        ensureNotClosed();
+        if (controlTokenGuard == null) controlTokenGuard = new ControlTokenGuard(findControlTokens());
+        return controlTokenGuard;
+    }
+    
+    private List<String> findControlTokens() {
+        // LLAMA_TOKEN_ATTR_UNKNOWN and LLAMA_TOKEN_ATTR_CONTROL: the tokens only parsed when "special" is set
+        int parsedAsSpecial = 1 | 8;
+        List<String> tokens = new ArrayList<>();
+        try {
+            for (int token = 0; token < nVocab; token++) {
+                int attributes = (int) LlamaBindings.llama_vocab_get_attr.invokeExact(vocabPtr, token);
+                if ((attributes & parsedAsSpecial) != 0) tokens.add(tokenToString(token));
+            }
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read control tokens", t);
+        }
+        return tokens;
+    }
+    
+    /**
+     * Tokenize a formatted prompt whose message text went through {@link #controlTokenGuard()}
+     */
+    public int[] tokenizeGuarded(String prompt) {
+        String[] parts = ControlTokenGuard.split(prompt);
+        IntStream tokens = Arrays.stream(tokenize(parts[0], true, true));
+        for (int i = 1; i < parts.length; i++) {
+            tokens = IntStream.concat(tokens, Arrays.stream(tokenize(parts[i], false, true)));
+        }
+        return tokens.toArray();
     }
     
     /**

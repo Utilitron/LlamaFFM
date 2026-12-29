@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /**
  * High-level LLM service
@@ -130,18 +131,8 @@ public class LlmService implements AutoCloseable {
             // Load model
             LlamaModel model = new LlamaModel(modelPath, modelConfig);
             
-            // Determine final config (use default if not provided)
-            ModelConfig finalConfig = modelConfig;
-            if (finalConfig == null) {
-                finalConfig = ModelConfig.Builder.create()
-                        .gpuLayers(model.getLayerCount())
-                        .offloadKvToGpu(true)
-                        .contextSize(model.getTrainContextSize())
-                        .batchSize(512)
-                        .cpuThreads(4)
-                        .flashAttention(true)
-                        .build();
-            }
+            // Without a configuration, the model chose the documented defaults
+            ModelConfig finalConfig = model.getModelConfig();
             
             // Create context pool and register immediately
             ModelContextPool pool;
@@ -249,6 +240,13 @@ public class LlmService implements AutoCloseable {
      * @return The formatted prompt string
      */
     public String applyChatTemplate(String template, List<? extends LlmMessage> history, boolean addAssistant) {
+        return applyChatTemplate(template, history, addAssistant, UnaryOperator.identity());
+    }
+    
+    /**
+     * @param guard Applied to the text of user and tool messages, which the application may not control
+     */
+    private String applyChatTemplate(String template, List<? extends LlmMessage> history, boolean addAssistant, UnaryOperator<String> guard) {
         try (Arena arena = Arena.ofConfined()) {
             String toolDefinitions = null;
             List<LlmMessage> bakedHistory = new ArrayList<>();
@@ -259,9 +257,12 @@ public class LlmService implements AutoCloseable {
                     if (toolDefinitions == null) {
                         toolDefinitions = LlmToolGrammar.injectTools(TemplateDetector.detectTemplate(template), toolMsg.toolDefinitions());
                     }
-                    bakedHistory.add(new ChatMessage(msg.role(), msg.content()));
+                    String content = msg.role() == MessageRole.USER ? guard.apply(msg.content()) : msg.content();
+                    bakedHistory.add(new ChatMessage(msg.role(), content));
                 } else if (msg instanceof ToolMessage toolMsg) {
-                    bakedHistory.add(toolMsg);
+                    bakedHistory.add(new ToolMessage(toolMsg.role(), toolMsg.toolCallId(), toolMsg.toolName(), guard.apply(toolMsg.content())));
+                } else if (msg.role() == MessageRole.USER || msg.role() == MessageRole.TOOL) {
+                    bakedHistory.add(new ChatMessage(msg.role(), guard.apply(msg.content())));
                 } else {
                     bakedHistory.add(msg);
                 }
@@ -399,10 +400,11 @@ public class LlmService implements AutoCloseable {
             LlamaSampler.SamplerConfig samplerConfig,
             Consumer<String> callback
     ) {
-        String formattedPrompt = applyChatTemplate(model.getChatTemplate(), conversation, true);
+        String formattedPrompt = applyChatTemplate(
+                model.getChatTemplate(), conversation, true, model.controlTokenGuard()::protect);
         
         // Tokenize prompt
-        int[] promptTokens = model.tokenize(formattedPrompt, true, true);
+        int[] promptTokens = model.tokenizeGuarded(formattedPrompt);
         
         // Get context size from model config
         int contextSize = config.getContextSize();

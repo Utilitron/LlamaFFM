@@ -196,6 +196,7 @@ public class LlamaBindings {
     public static final MethodHandle llama_vocab_eos;
     public static final MethodHandle llama_vocab_eot;
     public static final MethodHandle llama_vocab_is_eog;
+    public static final MethodHandle llama_vocab_get_attr;
     
     // ============================================================================
     // VOCAB
@@ -385,6 +386,11 @@ public class LlamaBindings {
             llama_vocab_eos = linker.downcallHandle(
                     lookup.find("llama_vocab_eos").orElseThrow(),
                     FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_get_attr = linker.downcallHandle(
+                    lookup.find("llama_vocab_get_attr").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
             );
             
             llama_vocab_is_eog = linker.downcallHandle(

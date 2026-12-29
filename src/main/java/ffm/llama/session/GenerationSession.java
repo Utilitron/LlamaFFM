@@ -429,6 +429,10 @@ public class GenerationSession implements AutoCloseable {
             if (context == null) {
                 throw new IllegalStateException("Context is required");
             }
+            // Such a context produces embeddings instead of logits, and sampling would end the JVM
+            if (context.getModelConfig() != null && context.getModelConfig().isEmbeddings()) {
+                throw new IllegalStateException("The model was loaded for embeddings and cannot generate text. Load it with embeddings(false)");
+            }
             if (sampler == null) {
                 // Default to greedy sampling
                 sampler = new LlamaSampler(LlamaSampler.SamplerConfig.greedy(), model.vocabPtr());
