@@ -1,6 +1,12 @@
 package ffm.llama.utils;
 
+import ffm.llama.message.ChatMessage;
+import ffm.llama.message.LlmMessage;
+import ffm.llama.message.MessageRole;
 import ffm.llama.utils.TemplateDetector.LlmChatTemplate;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Handles the specific 'dialects' of tool injection for various LLM architectures.
@@ -8,6 +14,9 @@ import ffm.llama.utils.TemplateDetector.LlmChatTemplate;
  * rather than just plain text.
  */
 public class LlmToolGrammar {
+    
+    /** End marker the Mistral templates write after each assistant message */
+    public static final String MISTRAL_EOS = "</s>";
     
     public static String injectTools(LlmChatTemplate template, String toolsJson) {
         if (toolsJson == null || toolsJson.isEmpty()) return "";
@@ -44,5 +53,39 @@ public class LlmToolGrammar {
             
             default -> "\n\nAvailable tools:\n" + toolsJson + "\n";
         };
+    }
+    
+    /**
+     * Whether llama.cpp's built-in template would write tool results as assistant text
+     */
+    public static boolean needsToolResultFolding(LlmChatTemplate template) {
+        return switch (template) {
+            case MISTRAL_V1, MISTRAL_V3, MISTRAL_V3_TEKKEN, MISTRAL_V7, MISTRAL_V7_TEKKEN -> true;
+            default -> false;
+        };
+    }
+    
+    /**
+     * Fold Mistral tool results into the assistant message that made the calls:
+     * <code>call&lt;/s&gt;[TOOL_RESULTS]result[/TOOL_RESULTS]answer</code>.
+     * The template then adds only the role markers that belong around the whole exchange.
+     */
+    public static List<LlmMessage> foldToolResults(List<? extends LlmMessage> history) {
+        List<LlmMessage> folded = new ArrayList<>();
+        boolean afterResult = false;
+        for (LlmMessage message : history) {
+            boolean isResult = message.role() == MessageRole.TOOL;
+            String content = isResult ? "[TOOL_RESULTS]" + message.content() + "[/TOOL_RESULTS]" : message.content();
+            
+            if (isResult && !afterResult && !folded.isEmpty() && folded.getLast().role() == MessageRole.ASSISTANT) {
+                folded.add(new ChatMessage(MessageRole.ASSISTANT, folded.removeLast().content() + MISTRAL_EOS + content));
+            } else if (afterResult && (isResult || message.role() == MessageRole.ASSISTANT)) {
+                folded.add(new ChatMessage(MessageRole.ASSISTANT, folded.removeLast().content() + content));
+            } else {
+                folded.add(isResult ? new ChatMessage(MessageRole.ASSISTANT, content) : message);
+            }
+            afterResult = isResult;
+        }
+        return folded;
     }
 }

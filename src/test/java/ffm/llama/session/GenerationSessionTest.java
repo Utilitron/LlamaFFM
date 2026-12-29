@@ -17,6 +17,10 @@ import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -103,7 +107,7 @@ class GenerationSessionTest {
         @DisplayName("Should call sampler, callback, and decode until EOS")
         void shouldCallSamplerCallbackAndDecodeUntilEOS() {
             when(model.getEosToken()).thenReturn(42);
-            when(model.tokenToString(anyInt())).thenReturn("A");
+            when(model.tokenToBytes(anyInt())).thenReturn("A".getBytes());
             when(decoder.decode(any(LlamaBatch.class))).thenReturn(0);
             when(sampler.sample(context, -1)).thenReturn(1, 2, 42);  // 2 tokens then EOS
             when(contextStrategy.needsManagement(anyInt(), eq(context))).thenReturn(false);
@@ -118,10 +122,25 @@ class GenerationSessionTest {
         }
         
         @Test
+        @DisplayName("Should join characters split across tokens")
+        void shouldJoinSplitCharacters() {
+            byte[] llama = "\uD83E\uDD99".getBytes(StandardCharsets.UTF_8);
+            when(model.getEosToken()).thenReturn(42);
+            when(model.tokenToBytes(1)).thenReturn(Arrays.copyOfRange(llama, 0, 2));
+            when(model.tokenToBytes(2)).thenReturn(Arrays.copyOfRange(llama, 2, 4));
+            when(decoder.decode(any(LlamaBatch.class))).thenReturn(0);
+            when(sampler.sample(context, -1)).thenReturn(1, 2, 42);
+            
+            List<String> pieces = new ArrayList<>();
+            baseBuilder.build().generate(pieces::add, 0);
+            assertEquals(List.of("", "\uD83E\uDD99"), pieces);
+        }
+        
+        @Test
         @DisplayName("Should invoke context management when needed")
         void shouldInvokeContextManagementWhenNeeded() {
             when(model.getEosToken()).thenReturn(42);
-            when(model.tokenToString(anyInt())).thenReturn("X");
+            when(model.tokenToBytes(anyInt())).thenReturn("X".getBytes());
             when(decoder.decode(any(LlamaBatch.class))).thenReturn(0);
             when(sampler.sample(context, -1)).thenReturn(1, 42);
             when(contextStrategy.needsManagement(anyInt(), eq(context)))
