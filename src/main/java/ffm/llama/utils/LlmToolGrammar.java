@@ -18,6 +18,9 @@ public class LlmToolGrammar {
     /** End marker the Mistral templates write after each assistant message */
     public static final String MISTRAL_EOS = "</s>";
     
+    private static final String THINK_END = "</think>";
+    private static final String TOOL_RESPONSE = "<tool_response>";
+    
     /** Tells models without a format of their own how to write a call */
     private static final String CALL_FORMAT =
             " To call a function, reply with only a JSON object: {\"name\": <function-name>, \"arguments\": <args-json-object>}";
@@ -102,6 +105,27 @@ public class LlmToolGrammar {
     }
     
     /**
+     * Remove the thinking from replies before the last user message, as the templates of reasoning models do.
+     * Otherwise it fills the context. Thinking since then stays, because a tool call may depend on it.
+     */
+    public static List<LlmMessage> withoutOldThinking(List<? extends LlmMessage> history) {
+        List<LlmMessage> result = new ArrayList<>(history);
+        int lastUser = result.size() - 1;
+        while (lastUser >= 0 && (result.get(lastUser).role() != MessageRole.USER
+                || result.get(lastUser).content().startsWith(TOOL_RESPONSE))) lastUser--;
+        
+        for (int i = 0; i < lastUser; i++) {
+            LlmMessage message = result.get(i);
+            int end = message.role() == MessageRole.ASSISTANT ? message.content().lastIndexOf(THINK_END) : -1;
+            if (end != -1) {
+                String answer = message.content().substring(end + THINK_END.length()).stripLeading();
+                result.set(i, new ChatMessage(MessageRole.ASSISTANT, answer));
+            }
+        }
+        return result;
+    }
+    
+    /**
      * The name that the model's template gives to a role
      */
     public static String roleName(LlmChatTemplate template, MessageRole role) {
@@ -118,7 +142,7 @@ public class LlmToolGrammar {
         for (LlmMessage message : history) {
             boolean isResult = message.role() == MessageRole.TOOL;
             if (isResult) {
-                String result = "<tool_response>\n" + message.content() + "\n</tool_response>";
+                String result = TOOL_RESPONSE + "\n" + message.content() + "\n</tool_response>";
                 String previous = afterResult ? converted.removeLast().content() + "\n" : "";
                 converted.add(new ChatMessage(MessageRole.USER, previous + result));
             } else {

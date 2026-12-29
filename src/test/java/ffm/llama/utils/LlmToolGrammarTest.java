@@ -49,6 +49,16 @@ class LlmToolGrammarTest {
     }
     
     @Test
+    @DisplayName("Should remove thinking from earlier turns only")
+    void shouldRemoveOldThinking() {
+        LlmMessage thought = new ChatMessage(MessageRole.ASSISTANT, "<think>\nhm\n</think>\n\nSunny");
+        assertEquals(List.of(USER, ANSWER, USER, thought),
+                LlmToolGrammar.withoutOldThinking(List.of(USER, thought, USER, thought)));
+        List<LlmMessage> toolRound = LlmToolGrammar.toolResultsFromUser(List.of(USER, thought, result("a")));
+        assertEquals(toolRound, LlmToolGrammar.withoutOldThinking(toolRound));
+    }
+    
+    @Test
     @DisplayName("Should keep each round of tool calls in order")
     void shouldFoldSeveralRounds() {
         assertEquals(List.of(new ChatMessage(MessageRole.ASSISTANT,

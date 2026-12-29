@@ -293,6 +293,8 @@ public class LlmService implements AutoCloseable {
             if (foldToolResults) bakedHistory = LlmToolGrammar.foldToolResults(bakedHistory);
             if (LlmToolGrammar.needsToolResultsFromUser(detected)) bakedHistory = LlmToolGrammar.toolResultsFromUser(bakedHistory);
             
+            bakedHistory = LlmToolGrammar.withoutOldThinking(bakedHistory);
+            
             int nativeCount = bakedHistory.size();
             MemorySegment chatArray = arena.allocate(LlamaBindings.CHAT_LAYOUT, nativeCount);
             
