@@ -291,7 +291,7 @@ public class LlmService implements AutoCloseable {
             boolean foldToolResults = LlmToolGrammar.needsToolResultFolding(detected);
             boolean endsWithToolResult = !bakedHistory.isEmpty() && bakedHistory.getLast().role() == MessageRole.TOOL;
             if (foldToolResults) bakedHistory = LlmToolGrammar.foldToolResults(bakedHistory);
-            if (LlmToolGrammar.needsToolResultsFromUser(detected)) bakedHistory = LlmToolGrammar.toolResultsFromUser(bakedHistory);
+            if (LlmToolGrammar.needsToolResultsFromUser(detected)) bakedHistory = LlmToolGrammar.toolResultsFromUser(detected, bakedHistory);
             
             bakedHistory = LlmToolGrammar.withoutOldThinking(bakedHistory);
             

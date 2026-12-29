@@ -2,6 +2,7 @@ package ffm.llama.utils;
 
 import ffm.llama.message.ChatMessage;
 import ffm.llama.message.LlmMessage;
+import ffm.llama.message.LlmToolMessage;
 import ffm.llama.message.MessageRole;
 import ffm.llama.utils.TemplateDetector.LlmChatTemplate;
 
@@ -134,15 +135,19 @@ public class LlmToolGrammar {
     }
     
     /**
-     * Turn each run of tool results into one user message
+     * Turn each run of tool results into one user message.
+     * Gemma answers several results with nothing unless each one names its tool.
      */
-    public static List<LlmMessage> toolResultsFromUser(List<? extends LlmMessage> history) {
+    public static List<LlmMessage> toolResultsFromUser(LlmChatTemplate template, List<? extends LlmMessage> history) {
         List<LlmMessage> converted = new ArrayList<>();
         boolean afterResult = false;
         for (LlmMessage message : history) {
             boolean isResult = message.role() == MessageRole.TOOL;
             if (isResult) {
-                String result = TOOL_RESPONSE + "\n" + message.content() + "\n</tool_response>";
+                String content = template == LlmChatTemplate.GEMMA && message instanceof LlmToolMessage tool
+                        ? "{\"name\": " + jsonString(tool.toolName()) + ", \"content\": " + jsonString(tool.content()) + "}"
+                        : message.content();
+                String result = TOOL_RESPONSE + "\n" + content + "\n</tool_response>";
                 String previous = afterResult ? converted.removeLast().content() + "\n" : "";
                 converted.add(new ChatMessage(MessageRole.USER, previous + result));
             } else {
@@ -151,6 +156,24 @@ public class LlmToolGrammar {
             afterResult = isResult;
         }
         return converted;
+    }
+    
+    private static String jsonString(String text) {
+        StringBuilder json = new StringBuilder("\"");
+        for (char c : (text == null ? "" : text).toCharArray()) {
+            switch (c) {
+                case '"' -> json.append("\\\"");
+                case '\\' -> json.append("\\\\");
+                case '\n' -> json.append("\\n");
+                case '\r' -> json.append("\\r");
+                case '\t' -> json.append("\\t");
+                default -> {
+                    if (c < ' ') json.append(String.format("\\u%04x", (int) c));
+                    else json.append(c);
+                }
+            }
+        }
+        return json.append('"').toString();
     }
     
     /**
