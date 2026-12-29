@@ -263,6 +263,10 @@ public class LlmService implements AutoCloseable {
                 if (!injected) bakedHistory.addFirst(new ChatMessage(MessageRole.SYSTEM, toolDefinitions));
             }
             
+            boolean foldToolResults = LlmToolGrammar.needsToolResultFolding(TemplateDetector.detectTemplate(template));
+            boolean endsWithToolResult = !bakedHistory.isEmpty() && bakedHistory.getLast().role() == MessageRole.TOOL;
+            if (foldToolResults) bakedHistory = LlmToolGrammar.foldToolResults(bakedHistory);
+            
             int nativeCount = bakedHistory.size();
             MemorySegment chatArray = arena.allocate(LlamaBindings.CHAT_LAYOUT, nativeCount);
             
@@ -288,7 +292,13 @@ public class LlmService implements AutoCloseable {
             int actualSize = (int) LlamaBindings.llama_chat_apply_template.invokeExact(templateSeg, chatArray, (long) nativeCount, addAssistant, buffer, requiredSize);
             if (actualSize <= 0) throw new RuntimeException("Template application failed during formatting.");
             
-            return NativeMemoryUtils.readCStringExact(buffer, actualSize);
+            String prompt = NativeMemoryUtils.readCStringExact(buffer, actualSize);
+            
+            // The model answers right after a tool result, so do not end its turn there
+            if (foldToolResults && endsWithToolResult && prompt.endsWith(LlmToolGrammar.MISTRAL_EOS)) {
+                prompt = prompt.substring(0, prompt.length() - LlmToolGrammar.MISTRAL_EOS.length());
+            }
+            return prompt;
         } catch (Throwable e) {
             throw new RuntimeException("Failed to apply chat template", e);
         }

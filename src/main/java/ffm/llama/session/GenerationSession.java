@@ -13,6 +13,7 @@ import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.service.LlmService;
 import ffm.llama.session.metrics.SessionMetrics;
 import ffm.llama.session.strategy.ContextStrategy;
+import ffm.llama.utils.Utf8StreamDecoder;
 
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -124,7 +125,8 @@ public class GenerationSession implements AutoCloseable {
      * Generate tokens using the configured sampling strategy.
      * Automatically handles context management via the ContextStrategy.
      *
-     * @param callback  Called for each generated token (as string)
+     * @param callback  Called for each generated token (as string). The string is empty for a token that
+     *                  ends in the middle of a character; the token that completes it brings the whole character.
      * @param maxTokens Maximum tokens to generate (0 = unlimited, until EOS)
      * @return Number of tokens generated
      */
@@ -133,6 +135,7 @@ public class GenerationSession implements AutoCloseable {
         
         long startNanos = System.nanoTime();
         int generated = 0;
+        Utf8StreamDecoder decoder = new Utf8StreamDecoder();
         
         try {
             while (maxTokens == 0 || generated < maxTokens) {
@@ -153,8 +156,7 @@ public class GenerationSession implements AutoCloseable {
                 }
                 
                 // Convert token to text and invoke callback
-                String tokenText = model.tokenToString(nextToken);
-                callback.accept(tokenText);
+                callback.accept(decoder.decode(model.tokenToBytes(nextToken)));
                 
                 // Decode token and update KV cache
                 try (LlamaBatch batch = batchFactory.createDecodeBatch(nextToken, cachePosition)) {
@@ -167,6 +169,10 @@ public class GenerationSession implements AutoCloseable {
                 cachePosition++;
                 generated++;
             }
+            
+            // Generation can end in the middle of a character
+            String rest = decoder.finish();
+            if (!rest.isEmpty()) callback.accept(rest);
             
             long elapsedNanos = System.nanoTime() - startNanos;
             metrics.recordGeneration(generated, elapsedNanos);

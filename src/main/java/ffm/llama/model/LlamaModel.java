@@ -9,6 +9,7 @@ import ffm.llama.utils.TemplateDetector;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -336,34 +337,41 @@ public class LlamaModel implements AutoCloseable {
     }
     
     /**
-     * Convert a single token ID to its string representation
+     * Convert a single token ID to its string representation.
+     * A token can hold only part of a character: to join tokens into text, decode {@link #tokenToBytes}
+     * with a {@link ffm.llama.utils.Utf8StreamDecoder}, or use {@link #detokenize}.
      */
     public String tokenToString(int tokenId) {
+        return new String(tokenToBytes(tokenId), StandardCharsets.UTF_8);
+    }
+    
+    /**
+     * Get the UTF-8 bytes of a single token
+     */
+    public byte[] tokenToBytes(int tokenId) {
         ensureNotClosed();
         try (Arena tempArena = Arena.ofConfined()) {
-            MemorySegment buffer = tempArena.allocate(256);
-            
             // llama_token_to_piece signature:
             // int32_t llama_token_to_piece(vocab, token, buf, length, lstrip, special)
-            int len = (int) LlamaBindings.llama_token_to_piece.invoke(
-                    vocabPtr,
-                    tokenId,
-                    buffer,
-                    256,     // buffer length
-                    0,       // lstrip (chars to remove from left)
-                    true     // special tokens
-            );
-            
-            if (len < 0) {
-                return "";
+            int size = 256;
+            while (true) {
+                MemorySegment buffer = tempArena.allocate(size);
+                int len = (int) LlamaBindings.llama_token_to_piece.invoke(
+                        vocabPtr,
+                        tokenId,
+                        buffer,
+                        size,    // buffer length
+                        0,       // lstrip (chars to remove from left)
+                        true     // special tokens
+                );
+                if (len >= 0) return buffer.asSlice(0, len).toArray(ValueLayout.JAVA_BYTE);
+                
+                // A negative result is the size the token needs
+                if (-len <= size) return new byte[0];
+                size = -len;
             }
-            
-            byte[] bytes = new byte[len];
-            MemorySegment.copy(buffer, ValueLayout.JAVA_BYTE, 0, bytes, 0, len);
-            
-            return NativeMemoryUtils.readCStringExact(buffer, len);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to convert token to string: " + tokenId, t);
+            throw new RuntimeException("Failed to convert token to bytes: " + tokenId, t);
         }
     }
     

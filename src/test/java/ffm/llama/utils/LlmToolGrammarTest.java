@@ -1,0 +1,47 @@
+package ffm.llama.utils;
+
+import ffm.llama.message.ChatMessage;
+import ffm.llama.message.LlmMessage;
+import ffm.llama.message.MessageRole;
+import ffm.llama.message.ToolMessage;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class LlmToolGrammarTest {
+    
+    private static final LlmMessage USER = new ChatMessage(MessageRole.USER, "weather?");
+    private static final LlmMessage CALL = new ChatMessage(MessageRole.ASSISTANT, "[TOOL_CALLS]w[ARGS]{}");
+    private static final LlmMessage ANSWER = new ChatMessage(MessageRole.ASSISTANT, "Sunny");
+    
+    private static LlmMessage result(String content) {
+        return new ToolMessage(MessageRole.TOOL, "id", "w", content);
+    }
+    
+    @Test
+    @DisplayName("Should fold results and the answer into the assistant turn that called the tools")
+    void shouldFoldWholeExchange() {
+        assertEquals(List.of(USER,
+                        new ChatMessage(MessageRole.ASSISTANT,
+                                "[TOOL_CALLS]w[ARGS]{}</s>[TOOL_RESULTS]a[/TOOL_RESULTS][TOOL_RESULTS]b[/TOOL_RESULTS]Sunny"),
+                        USER),
+                LlmToolGrammar.foldToolResults(List.of(USER, CALL, result("a"), result("b"), ANSWER, USER)));
+    }
+    
+    @Test
+    @DisplayName("Should keep each round of tool calls in order")
+    void shouldFoldSeveralRounds() {
+        assertEquals(List.of(new ChatMessage(MessageRole.ASSISTANT,
+                        "[TOOL_CALLS]w[ARGS]{}</s>[TOOL_RESULTS]a[/TOOL_RESULTS][TOOL_CALLS]w[ARGS]{}</s>[TOOL_RESULTS]b[/TOOL_RESULTS]")),
+                LlmToolGrammar.foldToolResults(List.of(CALL, result("a"), CALL, result("b"))));
+    }
+    
+    @Test
+    @DisplayName("Should leave conversations without tools unchanged")
+    void shouldLeaveOthersUnchanged() {
+        assertEquals(List.of(USER, ANSWER, USER), LlmToolGrammar.foldToolResults(List.of(USER, ANSWER, USER)));
+    }
+}

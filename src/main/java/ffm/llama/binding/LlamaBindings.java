@@ -7,7 +7,6 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.invoke.VarHandle;
-import java.nio.charset.Charset;
 
 /**
  * Complete FFM bindings for llama.cpp with support for:
@@ -782,7 +781,11 @@ public class LlamaBindings {
     private static void logCallback(int level, MemorySegment text, MemorySegment user_data) {
         if (!loggingEnabled) return;  // muted
         
-        String msg = text == null ? "" : text.getString(0, Charset.defaultCharset());
-        System.err.printf("[llama level %d] %s%n", level, msg);
+        // An exception that leaves an upcall terminates the JVM
+        try {
+            System.err.printf("[llama level %d] %s%n", level, NativeMemoryUtils.readCString(text));
+        } catch (Throwable t) {
+            System.err.println("[WARN] Failed to read llama log message: " + t);
+        }
     }
 }
