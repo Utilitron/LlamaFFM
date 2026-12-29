@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
 class LlmToolGrammarTest {
     
@@ -32,6 +32,40 @@ class LlmToolGrammarTest {
     }
     
     @Test
+    @DisplayName("Should ask Llama for its own call format")
+    void shouldUseLlamaFormat() {
+        String prompt = LlmToolGrammar.injectTools(TemplateDetector.LlmChatTemplate.LLAMA_3, "[]");
+        assertTrue(prompt.contains("{\"name\": function name, \"parameters\":"));
+        assertFalse(prompt.contains("\"arguments\""));
+    }
+    
+    @Test
+    @DisplayName("Should use a role the model knows for tool results")
+    void shouldUseKnownRoleForResults() {
+        assertTrue(LlmToolGrammar.needsToolResultsFromUser(TemplateDetector.LlmChatTemplate.GEMMA));
+        assertEquals("ipython", LlmToolGrammar.roleName(TemplateDetector.LlmChatTemplate.LLAMA_3, MessageRole.TOOL));
+        assertEquals("tool", LlmToolGrammar.roleName(TemplateDetector.LlmChatTemplate.GRANITE_4_0, MessageRole.TOOL));
+        assertEquals("user", LlmToolGrammar.roleName(TemplateDetector.LlmChatTemplate.LLAMA_3, MessageRole.USER));
+    }
+    
+    @Test
+    @DisplayName("Should remove thinking from earlier turns only")
+    void shouldRemoveOldThinking() {
+        LlmMessage thought = new ChatMessage(MessageRole.ASSISTANT, "<think>\nhm\n</think>\n\nSunny");
+        assertEquals(List.of(USER, ANSWER, USER, thought),
+                LlmToolGrammar.withoutOldThinking(List.of(USER, thought, USER, thought)));
+        List<LlmMessage> toolRound = LlmToolGrammar.toolResultsFromUser(TemplateDetector.LlmChatTemplate.CHATML, List.of(USER, thought, result("a")));
+        assertEquals(toolRound, LlmToolGrammar.withoutOldThinking(toolRound));
+    }
+    
+    @Test
+    @DisplayName("Should name the tool in results for Gemma")
+    void shouldNameToolForGemma() {
+        assertEquals("<tool_response>\n{\"name\": \"w\", \"content\": \"a \\\"b\\\"\\n\"}\n</tool_response>",
+                LlmToolGrammar.toolResultsFromUser(TemplateDetector.LlmChatTemplate.GEMMA, List.of(result("a \"b\"\n"))).getFirst().content());
+    }
+    
+    @Test
     @DisplayName("Should keep each round of tool calls in order")
     void shouldFoldSeveralRounds() {
         assertEquals(List.of(new ChatMessage(MessageRole.ASSISTANT,
@@ -51,6 +85,6 @@ class LlmToolGrammarTest {
         assertEquals(List.of(USER, CALL,
                         new ChatMessage(MessageRole.USER, "<tool_response>\na\n</tool_response>\n<tool_response>\nb\n</tool_response>"),
                         ANSWER),
-                LlmToolGrammar.toolResultsFromUser(List.of(USER, CALL, result("a"), result("b"), ANSWER)));
+                LlmToolGrammar.toolResultsFromUser(TemplateDetector.LlmChatTemplate.CHATML, List.of(USER, CALL, result("a"), result("b"), ANSWER)));
     }
 }
