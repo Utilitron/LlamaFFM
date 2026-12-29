@@ -45,9 +45,9 @@ mvn clean install
 ### Maven Dependency
 ```xml
 <dependency>
-    <groupId>ffm.llama</groupId>
+    <groupId>io.github.utilitron</groupId>
     <artifactId>LlamaFFM</artifactId>
-    <version>1.0-SNAPSHOT</version>
+    <version>1.0.0</version>
 </dependency>
 ```
 
