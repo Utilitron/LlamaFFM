@@ -15,6 +15,7 @@ import ffm.llama.utils.TemplateDetector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -120,6 +121,22 @@ class LlmServiceIT extends IntegrationTestBase {
             new Thread(close).start();
             assertDoesNotThrow(() -> close.get());
             assertTrue(service.getLoadedModelNames().isEmpty());
+        }
+        
+        @Test
+        @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+        @DisplayName("Should refuse to unload or close from a generation callback instead of hanging")
+        void shouldRefuseChangesFromCallback() {
+            try (LlmService service = new LlmService()) {
+                String name = service.loadModel(modelPath, config().build(), 1);
+                List<ChatMessage> question = List.of(new ChatMessage(MessageRole.USER, "hi"));
+                for (Runnable change : List.<Runnable>of(service::close, () -> service.unloadModel(modelPath), service::evictLRU)) {
+                    RuntimeException error = assertThrows(RuntimeException.class, () -> service.generateStreaming(
+                            name, question, LlamaSampler.SamplerConfig.greedy(), text -> change.run()));
+                    assertTrue(String.valueOf(error.getCause().getCause()).contains("generation callback"), error.toString());
+                }
+                assertEquals(Set.of(name), service.getLoadedModelNames());
+            }
         }
         
         @Test

@@ -28,7 +28,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
@@ -49,7 +48,7 @@ public class LlmService implements AutoCloseable {
     // Evicted state cache - stores KV cache snapshots in RAM
     private final ConcurrentHashMap<String, CachedContextState> evictedStates = new ConcurrentHashMap<>();
     
-    private final ReadWriteLock serviceLock = new ReentrantReadWriteLock();
+    private final ReentrantReadWriteLock serviceLock = new ReentrantReadWriteLock();
     private volatile int defaultPoolSize = 4;
     private volatile long contextBorrowTimeoutMs = 30_000;
     
@@ -115,7 +114,7 @@ public class LlmService implements AutoCloseable {
         
         String modelName = Paths.get(modelPath).getFileName().toString();
         
-        serviceLock.writeLock().lock();
+        lockForChange();
         try {
             // Check if already loaded
             if (loadedModels.containsKey(modelName)) {
@@ -192,6 +191,16 @@ public class LlmService implements AutoCloseable {
         }
     }
     
+    /**
+     * Take the write lock. A generation callback already holds the read lock, so waiting there would never end.
+     */
+    private void lockForChange() {
+        if (serviceLock.getReadHoldCount() > 0) {
+            throw new IllegalStateException("Models cannot be loaded, unloaded or closed from a generation callback");
+        }
+        serviceLock.writeLock().lock();
+    }
+    
     private static boolean isSameFile(String first, String second) {
         try {
             return Files.isSameFile(Paths.get(first), Paths.get(second));
@@ -209,7 +218,7 @@ public class LlmService implements AutoCloseable {
     public void unloadModel(String modelPath) {
         String modelName = Paths.get(modelPath).getFileName().toString();
         
-        serviceLock.writeLock().lock();
+        lockForChange();
         try {
             ModelContextPool pool = loadedModels.remove(modelName);
             if (pool != null) {
@@ -601,7 +610,7 @@ public class LlmService implements AutoCloseable {
      * @return true if evicted, false if not loaded
      */
     public boolean evictModel(String modelName) {
-        serviceLock.writeLock().lock();
+        lockForChange();
         try {
             ModelContextPool pool = loadedModels.get(modelName);
             if (pool == null) return false;
@@ -632,7 +641,7 @@ public class LlmService implements AutoCloseable {
      * @return true if a model was evicted, false if no models loaded
      */
     public boolean evictLRU() {
-        serviceLock.writeLock().lock();
+        lockForChange();
         try {
             // Find LRU model
             if (loadedModels.isEmpty()) return false;
@@ -737,7 +746,7 @@ public class LlmService implements AutoCloseable {
      */
     @Override
     public void close() {
-        serviceLock.writeLock().lock();
+        lockForChange();
         try {
             new ArrayList<>(loadedModels.keySet()).forEach(name -> {
                 ModelContextPool pool = loadedModels.remove(name);
