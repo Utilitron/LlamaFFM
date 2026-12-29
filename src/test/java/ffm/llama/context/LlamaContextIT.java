@@ -2,7 +2,9 @@ package ffm.llama.context;
 
 import ffm.llama.IntegrationTestBase;
 import ffm.llama.batch.LlamaBatch;
+import ffm.llama.binding.LlamaBindings;
 import ffm.llama.config.ModelConfig;
+import ffm.llama.enums.KVCacheType;
 
 import ffm.llama.model.LlamaModel;
 import org.junit.jupiter.api.*;
@@ -88,5 +90,14 @@ class LlamaContextIT extends IntegrationTestBase {
     void shouldCloseCleanly() {
         assertDoesNotThrow(() -> context.close());
         context = null; // avoid double close in tearDown
+    }
+    
+    @Test
+    @DisplayName("Should reject a cache type the library does not have")
+    void shouldRejectUnsupportedCacheType() {
+        String nativeName = LlamaBindings.typeName(KVCacheType.TQ3_0.getNativeId());
+        assumeTrue(nativeName != null && !nativeName.equals("tq3_0"), "Library supports TQ3_0 or does not expose type names");
+        ModelConfig unsupported = ModelConfig.Builder.create().contextSize(128).cacheTypeV(KVCacheType.TQ3_0).build();
+        assertThrows(IllegalArgumentException.class, () -> new LlamaContext(sharedModel, unsupported));
     }
 }

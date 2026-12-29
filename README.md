@@ -24,11 +24,13 @@ This project utilizes Project Panama (Foreign Function & Memory API) to provide 
   - Windows: `llama.dll`
 - (Optional) CUDA/ROCm/Metal drivers for GPU acceleration
 
-**Validated Build**: 8562 (Commit: c46758d28)
+**Validated Build**: 13741 (Commit: 96585a55b)
+
+llama.cpp passes its parameter structs by value and changes them between builds. LlamaFFM checks the loaded library at startup and refuses one whose structs do not match, so use the validated build or update the layouts in `LlamaBindings` from that build's `include/llama.h`.
 
 **Compiler**: GCC 13.3.0
 
-**Tested OS**: Linux (Ubuntu/Mint) with Vulkan backend
+**Tested OS**: Linux (Ubuntu), CPU backend. Build 8562 was tested on Ubuntu/Mint with the Vulkan backend.
 
 
 ### Building the Library
@@ -121,7 +123,7 @@ public class QuickStart {
 | `cpuThreads` | Threads for CPU inference | #cores |
 | `flashAttention` | Enable Flash Attention | false |
 | `embeddings` | Enable embedding mode | false |
-| `cacheTypeK` / `cacheTypeV` | KV cache quantization | `F16` |
+| `cacheTypeK` / `cacheTypeV` | KV cache quantization. `TQ3_0`, `TBQX3` and `TBQP3` need a llama.cpp build that has them; upstream does not | `F16` |
 
 ### Sampling
 

@@ -43,7 +43,7 @@ public class ModelConfig {
     private final int cpuThreads;
     
     /**
-     * Defragmentation threshold for KV cache (0.0 = disabled, 0.1 = aggressive)
+     * Defragmentation threshold for KV cache. Has no effect: llama.cpp removed this setting.
      */
     private final float defragThreshold;
     
@@ -211,6 +211,10 @@ public class ModelConfig {
         return cpuThreads;
     }
     
+    /**
+     * @deprecated llama.cpp removed this setting, so the value has no effect
+     */
+    @Deprecated
     public float getDefragThreshold() {
         return defragThreshold;
     }
@@ -317,6 +321,10 @@ public class ModelConfig {
             return this;
         }
         
+        /**
+         * @deprecated llama.cpp removed this setting, so the value has no effect
+         */
+        @Deprecated
         public Builder defragThreshold(float defragThreshold) {
             this.defragThreshold = defragThreshold;
             return this;

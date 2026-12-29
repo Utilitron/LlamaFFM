@@ -3,6 +3,7 @@ package ffm.llama.context.state;
 import ffm.llama.binding.LlamaBindings;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 
 /**
  * State‑save and state‑load operations for a context.
@@ -75,9 +76,12 @@ public class ContextStateIO {
     public long loadSequenceFromFile(String filePath, int seqId) {
         try (Arena tempArena = Arena.ofConfined()) {
             MemorySegment pathSeg = tempArena.allocateFrom(filePath);
-            MemorySegment tokens = MemorySegment.NULL; // Load all tokens
+            // A NULL token buffer only queries the token count and restores nothing.
+            // saveSequenceToFile stores no tokens, so a capacity of 0 is enough.
+            MemorySegment tokens = tempArena.allocate(ValueLayout.JAVA_INT);
+            MemorySegment tokenCount = tempArena.allocate(ValueLayout.JAVA_LONG);
             
-            return (long) LlamaBindings.llama_state_seq_load_file.invoke(ctx, pathSeg, seqId, tokens, 0L);
+            return (long) LlamaBindings.llama_state_seq_load_file.invoke(ctx, pathSeg, seqId, tokens, 0L, tokenCount);
         } catch (Throwable t) {
             throw new RuntimeException("Failed to load sequence from file", t);
         }

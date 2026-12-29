@@ -124,6 +124,14 @@ class LlamaModelIT extends IntegrationTestBase {
     @DisplayName("Tokenization")
     class Tokenization {
         
+        @Test
+        @DisplayName("Should tokenize non-ASCII text to the end")
+        void shouldTokenizeNonAsciiToTheEnd() {
+            int[] tokens = model.tokenize("h\u00e9llo w\u00f6rld \u00fcn\u00efc\u00f6d\u00e9 end", false, false);
+            assertTrue(model.detokenize(tokens, false, false).endsWith("end"));
+        }
+
+        
         private final String testText = "Hello World";
         private int[] tokens;
         

@@ -2,6 +2,7 @@ package ffm.llama.model;
 
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.config.ModelConfig;
+import ffm.llama.enums.LoadMode;
 import ffm.llama.utils.NativeMemoryUtils;
 import ffm.llama.utils.TemplateDetector;
 
@@ -110,11 +111,8 @@ public class LlamaModel implements AutoCloseable {
             // Set GPU layers (0 = CPU only, >0 = offload N layers to GPU)
             LlamaBindings.MODEL_N_GPU_LAYERS.set(modelParams, 0L, config.getGpuLayers());
             
-            // Set mmap usage (memory-mapped file I/O for SSD offloading)
-            LlamaBindings.MODEL_USE_MMAP.set(modelParams, 0L, (byte) (config.isUseMmap() ? 1 : 0));
-            
-            // Set mlock usage (prevent swapping for RAM-resident models)
-            LlamaBindings.MODEL_USE_MLOCK.set(modelParams, 0L, (byte) (config.isUseMlock() ? 1 : 0));
+            // Set load mode: mmap (memory-mapped file I/O for SSD offloading) and mlock (prevent swapping)
+            LlamaBindings.MODEL_LOAD_MODE.set(modelParams, 0L, LoadMode.of(config.isUseMmap(), config.isUseMlock()).getValue());
             
         } catch (Throwable t) {
             throw new RuntimeException("Failed to apply model config to model params", t);
@@ -304,7 +302,8 @@ public class LlamaModel implements AutoCloseable {
         try (Arena tempArena = Arena.ofConfined()) {
             // Allocate C string
             MemorySegment textSeg = tempArena.allocateFrom(text);
-            int textLen = text.length();
+            // llama_tokenize takes the length in UTF-8 bytes, without the terminating NUL
+            int textLen = Math.toIntExact(textSeg.byteSize() - 1);
             
             // Estimate max tokens (generous buffer)
             int maxTokens = textLen + 256;
