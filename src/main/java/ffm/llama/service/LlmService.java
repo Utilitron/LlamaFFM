@@ -284,9 +284,13 @@ public class LlmService implements AutoCloseable {
                 if (!injected) bakedHistory.addFirst(new ChatMessage(MessageRole.SYSTEM, toolDefinitions));
             }
             
-            boolean foldToolResults = LlmToolGrammar.needsToolResultFolding(TemplateDetector.detectTemplate(template));
+            // Without a template, llama.cpp uses ChatML
+            TemplateDetector.LlmChatTemplate detected = template == null
+                    ? TemplateDetector.LlmChatTemplate.CHATML : TemplateDetector.detectTemplate(template);
+            boolean foldToolResults = LlmToolGrammar.needsToolResultFolding(detected);
             boolean endsWithToolResult = !bakedHistory.isEmpty() && bakedHistory.getLast().role() == MessageRole.TOOL;
             if (foldToolResults) bakedHistory = LlmToolGrammar.foldToolResults(bakedHistory);
+            if (LlmToolGrammar.needsToolResultsFromUser(detected)) bakedHistory = LlmToolGrammar.toolResultsFromUser(bakedHistory);
             
             int nativeCount = bakedHistory.size();
             MemorySegment chatArray = arena.allocate(LlamaBindings.CHAT_LAYOUT, nativeCount);
@@ -306,7 +310,7 @@ public class LlmService implements AutoCloseable {
             // First Pass: Get the required buffer size
             int requiredSize = (int) LlamaBindings.llama_chat_apply_template.invokeExact(templateSeg, chatArray, (long) nativeCount, addAssistant, MemorySegment.NULL, 0);
             if (requiredSize < 0)
-                throw new RuntimeException("Template application failed with error code: " + requiredSize);
+                throw new RuntimeException("llama.cpp's built-in templates do not support this model's chat template (error code " + requiredSize + ")");
             
             // Second Pass: Allocate the buffer and fill it
             MemorySegment buffer = arena.allocate(ValueLayout.JAVA_BYTE, requiredSize);

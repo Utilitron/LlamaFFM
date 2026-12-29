@@ -75,26 +75,28 @@ public class KvCacheManager {
             return 0;
         }
         
+        int tokensToRemove = currentTokens - keepTokens;
+        discardTokens(0, tokensToRemove);
+        return tokensToRemove;
+    }
+    
+    /**
+     * Discard a range of tokens and move the ones after it back to close the gap
+     *
+     * @param start First position to discard
+     * @param count Number of tokens to discard
+     * @throws IllegalStateException if this model does not support it, see {@link #canShift()}
+     */
+    public void discardTokens(int start, int count) {
         // llama.cpp aborts the process when asked to shift a cache that cannot be shifted
         if (!canShift()) {
-            throw new IllegalStateException("The context is full, and this model does not support discarding its oldest tokens. "
-                    + "Use a larger context size or limit the number of generated tokens");
+            throw new IllegalStateException("This model does not support discarding tokens from its context");
         }
+        int end = getMaxSequencePosition(0) + 1;
         
-        int tokensToRemove = currentTokens - keepTokens;
-        
-        // posEnd is exclusive
-        removeKvCacheTokens(0, 0, tokensToRemove);
-        
-        // shift surviving tokens back to zero
-        shiftKvCacheSequence(
-                0,
-                tokensToRemove,
-                currentTokens,
-                -tokensToRemove
-        );
-        
-        return tokensToRemove;
+        // The end position is exclusive
+        removeKvCacheTokens(0, start, start + count);
+        shiftKvCacheSequence(0, start + count, end, -count);
     }
     
     /**

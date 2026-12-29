@@ -11,6 +11,7 @@ import ffm.llama.enums.KVCacheType;
 import ffm.llama.model.LlamaModel;
 import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.session.GenerationSession;
+import ffm.llama.utils.TemplateDetector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,25 @@ class LlmServiceIT extends IntegrationTestBase {
                     new ToolMessage(MessageRole.TOOL, "id", "w", "sunny")
             ), true);
             assertEquals("[INST] weather?[/INST] [TOOL_CALLS]w[ARGS]{}</s>[TOOL_RESULTS]sunny[/TOOL_RESULTS]", prompt);
+        }
+    }
+    
+    @Test
+    @DisplayName("Tool results should reach the model, and not as its own words, on every template")
+    void shouldSendToolResultsOnEveryTemplate() {
+        try (LlmService service = new LlmService()) {
+            for (TemplateDetector.LlmChatTemplate template : TemplateDetector.LlmChatTemplate.values()) {
+                // The last two are not names the tested llama.cpp knows
+                if (Set.of("unknown", "dots1", "hunyuan-ocr").contains(template.getName())) continue;
+                ChatMessage question = new ChatMessage(MessageRole.USER, "weather?");
+                ChatMessage call = new ChatMessage(MessageRole.ASSISTANT, "call");
+                String withTool = service.applyChatTemplate(template.getName(),
+                        List.of(question, call, new ToolMessage(MessageRole.TOOL, "id", "w", "sunny")), true);
+                String asAssistant = service.applyChatTemplate(template.getName(),
+                        List.of(question, call, new ChatMessage(MessageRole.ASSISTANT, "sunny")), true);
+                assertTrue(withTool.contains("sunny"), template.getName());
+                assertNotEquals(asAssistant, withTool, template.getName());
+            }
         }
     }
     
@@ -153,6 +173,25 @@ class LlmServiceIT extends IntegrationTestBase {
             try (LlamaModel model = new LlamaModel(modelPath, config().build())) {
                 assertThrows(IllegalArgumentException.class, () -> model.tokenToString(-1));
                 assertThrows(IllegalArgumentException.class, () -> model.tokenToBytes(model.getVocabSize()));
+            }
+        }
+        
+        @Test
+        @DisplayName("Should keep generating past the context size")
+        void shouldGeneratePastContextSize() {
+            ModelConfig config = config().contextSize(256).build();
+            try (LlamaModel model = new LlamaModel(modelPath, config);
+                 LlamaContext context = new LlamaContext(model)) {
+                for (int promptLength : new int[]{10, 150, 250, 256}) {
+                    try (GenerationSession session = GenerationSession.builder().model(model).context(context).build()) {
+                        session.reset();
+                        session.prefill(Arrays.copyOf(model.tokenize("hello ".repeat(300), true, true), promptLength));
+                        assertEquals(300, session.generate(text -> {}, 300));
+                        assertTrue(session.getMetrics().getContextShifts() > 0);
+                        assertTrue(session.getCachePosition() <= 256);
+                        assertEquals(session.getCachePosition(), context.kvCache().getMaxSequencePosition(0) + 1);
+                    }
+                }
             }
         }
         

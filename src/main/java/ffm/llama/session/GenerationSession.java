@@ -37,6 +37,7 @@ public class GenerationSession implements AutoCloseable {
     
     private int[] cachedTokens;
     private int cachePosition;
+    private int promptTokens;
     private boolean readyToSample;
     private boolean closed;
     
@@ -107,6 +108,7 @@ public class GenerationSession implements AutoCloseable {
             // Update session state
             cachedTokens = appendTokens(cachedTokens, tokens);
             cachePosition += processed;
+            if (promptTokens == 0) promptTokens = cachePosition;
             readyToSample = true;
             
             long elapsedNanos = System.nanoTime() - startNanos;
@@ -127,6 +129,8 @@ public class GenerationSession implements AutoCloseable {
     /**
      * Generate tokens using the configured sampling strategy.
      * Automatically handles context management via the ContextStrategy.
+     * When the strategy discards old tokens, the first prefill (system prompt and question) is kept.
+     * Generation ends early if the context is full and the model does not support discarding tokens.
      *
      * @param callback  Called for each generated token (as string). The string is empty for a token that
      *                  ends in the middle of a character; the token that completes it brings the whole character.
@@ -148,8 +152,9 @@ public class GenerationSession implements AutoCloseable {
         try {
             while (maxTokens == 0 || generated < maxTokens) {
                 // Check if context management is needed
-                if (contextStrategy.needsManagement(cachePosition, context)) {
-                    handleContextManagement();
+                if (contextStrategy.needsManagement(cachePosition, context) && !handleContextManagement()) {
+                    if (config.verbose()) System.out.println("[Session] Context full, and this model cannot discard old tokens");
+                    break;
                 }
                 
                 // Sample next token
@@ -218,6 +223,7 @@ public class GenerationSession implements AutoCloseable {
         context.kvCache().clearKvCache();
         cachedTokens = new int[0];
         cachePosition = 0;
+        promptTokens = 0;
         readyToSample = false;
         metrics.reset();
     }
@@ -258,6 +264,7 @@ public class GenerationSession implements AutoCloseable {
         if (success) {
             // Update session state to match restored context
             this.cachePosition = state.getNTokens();
+            this.promptTokens = 0;
             this.readyToSample = false; // The state holds no logits
             this.cachedTokens = new int[0]; // Unknown tokens - state only stores position
             
@@ -296,33 +303,21 @@ public class GenerationSession implements AutoCloseable {
         return model.isEndOfGeneration(token);
     }
     
-    private void handleContextManagement() {
+    /**
+     * @return false if the context is full and no room could be made
+     */
+    private boolean handleContextManagement() {
         ContextStrategy.ManagementAction action = contextStrategy.manage(cachePosition, cachedTokens, context);
         
         switch (action.type()) {
             case SHIFT_LEFT -> {
-                int removed = context.kvCache().shiftContextLeft(action.parameter());
-                if (removed > 0) {
-                    metrics.recordContextShift();
-                    cachePosition -= removed;
-                    // Trim cached tokens array
-                    if (cachedTokens.length > action.parameter()) {
-                        int[] newCache = new int[action.parameter()];
-                        System.arraycopy(cachedTokens, cachedTokens.length - action.parameter(),
-                                newCache, 0, action.parameter());
-                        cachedTokens = newCache;
-                    }
-                    
-                    if (config.verbose()) {
-                        System.out.printf("[Session] Context shifted: removed %d tokens, position now %d%n",
-                                removed, cachePosition);
-                    }
-                }
+                return shiftContext(action.parameter());
             }
             case CLEAR_CACHE -> {
                 context.kvCache().clearKvCache();
                 metrics.recordContextClear();
                 cachePosition = 0;
+                promptTokens = 0;
                 cachedTokens = new int[0];
                 
                 if (config.verbose()) {
@@ -331,6 +326,44 @@ public class GenerationSession implements AutoCloseable {
             }
             case NONE -> { /* nothing */ }
         }
+        return true;
+    }
+    
+    /**
+     * Discard old tokens but keep the prompt, without which the model loses track and repeats itself.
+     *
+     * @param keepTokens Number of tokens to keep in total
+     * @return false if the context is full and no room could be made
+     */
+    private boolean shiftContext(int keepTokens) {
+        int contextSize = context.getModelConfig().getContextSize();
+        boolean full = cachePosition >= contextSize;
+        
+        // Wait until enough was generated to be worth discarding
+        if (!full && cachePosition - promptTokens < contextSize / 4) return true;
+        if (!context.kvCache().canShift()) return !full;
+        
+        // A prompt that nearly fills the context cannot be kept whole
+        int start = promptTokens <= contextSize * 3 / 4 ? promptTokens : contextSize / 4;
+        int count = Math.min(cachePosition - keepTokens, (cachePosition - start) / 2);
+        if (count <= 0) return !full;
+        
+        context.kvCache().discardTokens(start, count);
+        metrics.recordContextShift();
+        cachePosition -= count;
+        promptTokens = start;
+        
+        int end = Math.min(start + count, cachedTokens.length);
+        if (start < end) {
+            int[] kept = Arrays.copyOf(cachedTokens, cachedTokens.length - (end - start));
+            System.arraycopy(cachedTokens, end, kept, start, cachedTokens.length - end);
+            cachedTokens = kept;
+        }
+        
+        if (config.verbose()) {
+            System.out.printf("[Session] Context shifted: removed %d tokens, position now %d%n", count, cachePosition);
+        }
+        return true;
     }
     
     public static class Builder {

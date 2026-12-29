@@ -155,6 +155,34 @@ class GenerationSessionTest {
             assertEquals(List.of("", "\uD83E\uDD99"), pieces);
         }
         
+        private GenerationSession filledSession() {
+            when(modelConfig.getContextSize()).thenReturn(256);
+            when(decoder.decode(any(LlamaBatch.class))).thenReturn(0);
+            when(model.tokenToBytes(anyInt())).thenReturn("A".getBytes());
+            when(sampler.sample(context, -1)).thenReturn(1);
+            GenerationSession session = baseBuilder.contextStrategy(ContextStrategy.slidingWindow(256)).build();
+            session.prefill(new int[]{1, 2, 3, 4});
+            return session;
+        }
+        
+        @Test
+        @DisplayName("Should keep the prompt when the context is full")
+        void shouldKeepPromptWhenFull() {
+            when(kvCache.canShift()).thenReturn(true);
+            GenerationSession session = filledSession();
+            assertEquals(600, session.generate(t -> {}, 600));
+            verify(kvCache, atLeastOnce()).discardTokens(eq(4), anyInt());
+            verify(kvCache, never()).discardTokens(intThat(start -> start < 4), anyInt());
+        }
+        
+        @Test
+        @DisplayName("Should stop at the end of the context when the model cannot shift it")
+        void shouldStopWhenFullAndNotShiftable() {
+            when(kvCache.canShift()).thenReturn(false);
+            assertEquals(252, filledSession().generate(t -> {}, 600));
+            verify(kvCache, never()).discardTokens(anyInt(), anyInt());
+        }
+        
         @Test
         @DisplayName("Should invoke context management when needed")
         void shouldInvokeContextManagementWhenNeeded() {
