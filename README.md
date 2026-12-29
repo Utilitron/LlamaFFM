@@ -9,7 +9,7 @@ This project utilizes Project Panama (Foreign Function & Memory API) to provide 
 - Zero JNI Overhead: Direct native calls using the FFM API (java.lang.foreign), bypassing the "JNI tax" and complex C++ glue code.
 - Modern Memory Management: Leverages java.lang.foreign.Arena for deterministic, safe, and efficient off-heap memory management.
 - Type-Safe Structs: Full mapping of llama_model, llama_context, and llama_batch to Java MemorySegment layouts.
-- GPU Accelerated: Built-in support for CUDA, ROCm, and Metal backends via the underlying llama.cpp shared library.
+- GPU Accelerated: Built-in support for CUDA, ROCm, Vulkan, and Metal backends via the underlying llama.cpp shared library.
 - Low-Level Control: Designed for building AI kernels and multi-agent frameworks where VRAM management and inference speed are critical.
 
 ---
@@ -22,7 +22,7 @@ This project utilizes Project Panama (Foreign Function & Memory API) to provide 
   - Linux: `libllama.so`
   - macOS: `libllama.dylib`
   - Windows: `llama.dll`
-- (Optional) CUDA/ROCm/Metal drivers for GPU acceleration
+- (Optional) CUDA/ROCm/Vulkan/Metal drivers for GPU acceleration
 
 **Validated Build**: 13741 (Commit: 96585a55b)
 
@@ -37,7 +37,7 @@ llama.cpp passes its parameter structs by value and changes them between builds.
 LlamaFFM is not yet published to Maven Central. You must build and install it locally:
 
 ```bash
-git clone https://github.com/your-org/LlamaFFM.git
+git clone https://github.com/Utilitron/LlamaFFM.git
 cd LlamaFFM
 mvn clean install
 ```
@@ -58,7 +58,7 @@ LlamaFFM requires the compiled llama.cpp shared library for your platform:
 - **macOS:** `libllama.dylib`
 - **Windows:** `llama.dll`
 
-The library is loaded at startup. You can provide it in one of three ways:
+The library is loaded at startup. You can provide it in one of two ways:
 
 ### Option 1: System Library Path
 Place the shared library in a directory included in your system's library search path:
@@ -69,10 +69,7 @@ Place the shared library in a directory included in your system's library search
 Set the `LLAMA_LIB_PATH` environment variable to the absolute path of the shared library:
 ```bash
 export LLAMA_LIB_PATH=/path/to/libllama.so
-
-### **Quick Start Example**
-
-A minimal working example builds confidence.
+```
 
 ## Quick Start
 
@@ -80,8 +77,9 @@ A minimal working example builds confidence.
 import ffm.llama.config.ModelConfig;
 import ffm.llama.message.ChatMessage;
 import ffm.llama.message.MessageRole;
-import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.service.LlmService;
+
+import java.util.List;
 
 public class QuickStart {
     public static void main(String[] args) {
@@ -144,10 +142,35 @@ LlamaSampler.SamplerConfig custom = LlamaSampler.SamplerConfig.builder()
 
 ---
 
+## Spring AI
+
+[LlamaFFM-SpringAI](https://github.com/Utilitron/LlamaFFM-SpringAI) provides Spring AI chat and embedding models on top of LlamaFFM:
+
+| Branch | Spring AI version |
+|--------|-------------------|
+| `main` | 2.x |
+| `release/1.x` | 1.x |
+
+---
+
+## Running the Tests
+
+`mvn test` runs the unit tests, which need neither llama.cpp nor a model.
+
+The integration tests need the llama.cpp library and a GGUF model. Put the model in `src/test/resources`, then set `LLAMA_TEST_MODEL_RESOURCE` to its file name:
+
+```bash
+export LLAMA_LIB_PATH=/path/to/libllama.so
+export LLAMA_TEST_MODEL_RESOURCE=model.gguf
+mvn verify -Pintegration-tests
+```
+
+---
+
 ## License
 
 LlamaFFM is licensed under the [MIT License](LICENSE).  
-llama.cpp is licensed under the [MIT License](https://github.com/ggerganov/llama.cpp/blob/master/LICENSE).
+llama.cpp is licensed under the [MIT License](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE).
 
 ---
 
@@ -161,5 +184,5 @@ Focus areas:
 
 ## Acknowledgments
 
-- [llama.cpp](https://github.com/ggerganov/llama.cpp) – The incredible C++ inference engine.
+- [llama.cpp](https://github.com/ggml-org/llama.cpp) – The incredible C++ inference engine.
 - [Project Panama](https://openjdk.org/projects/panama/) – For native interop without JNI.
