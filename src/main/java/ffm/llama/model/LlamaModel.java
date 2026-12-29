@@ -302,7 +302,8 @@ public class LlamaModel implements AutoCloseable {
         try (Arena tempArena = Arena.ofConfined()) {
             // Allocate C string
             MemorySegment textSeg = tempArena.allocateFrom(text);
-            int textLen = text.length();
+            // llama_tokenize takes the length in UTF-8 bytes, without the terminating NUL
+            int textLen = Math.toIntExact(textSeg.byteSize() - 1);
             
             // Estimate max tokens (generous buffer)
             int maxTokens = textLen + 256;

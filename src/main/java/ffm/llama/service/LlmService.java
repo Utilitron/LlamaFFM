@@ -483,7 +483,8 @@ public class LlmService implements AutoCloseable {
                 MemorySegment allEmbeds = (MemorySegment) LlamaBindings.llama_get_embeddings.invokeExact(ctx.ptr());
                 // Offset to the last token: (tokens.length - 1) * n_embd * sizeof(float)
                 long offset = (long) (tokens.length - 1) * n_embd * Float.BYTES;
-                return copyEmbedding(allEmbeds.asSlice(offset), n_embd);
+                // The native pointer arrives as a zero-length segment, so size it before slicing
+                return copyEmbedding(allEmbeds.reinterpret(offset + (long) n_embd * Float.BYTES).asSlice(offset), n_embd);
             } else {
                 // Access the pooled sequence-level embedding buffer
                 MemorySegment seqEmbed = (MemorySegment) LlamaBindings.llama_get_embeddings_seq.invokeExact(ctx.ptr(), 0);
