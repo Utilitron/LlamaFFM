@@ -40,6 +40,15 @@ class LlmToolGrammarTest {
     }
     
     @Test
+    @DisplayName("Should use a role the model knows for tool results")
+    void shouldUseKnownRoleForResults() {
+        assertTrue(LlmToolGrammar.needsToolResultsFromUser(TemplateDetector.LlmChatTemplate.GEMMA));
+        assertEquals("ipython", LlmToolGrammar.roleName(TemplateDetector.LlmChatTemplate.LLAMA_3, MessageRole.TOOL));
+        assertEquals("tool", LlmToolGrammar.roleName(TemplateDetector.LlmChatTemplate.GRANITE_4_0, MessageRole.TOOL));
+        assertEquals("user", LlmToolGrammar.roleName(TemplateDetector.LlmChatTemplate.LLAMA_3, MessageRole.USER));
+    }
+    
+    @Test
     @DisplayName("Should keep each round of tool calls in order")
     void shouldFoldSeveralRounds() {
         assertEquals(List.of(new ChatMessage(MessageRole.ASSISTANT,

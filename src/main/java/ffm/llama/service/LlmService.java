@@ -303,7 +303,7 @@ public class LlmService implements AutoCloseable {
                 LlmMessage msg = bakedHistory.get(i);
                 MemorySegment currentStruct = chatArray.asSlice(i * LlamaBindings.CHAT_LAYOUT.byteSize());
                 
-                currentStruct.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(msg.role().getValue()));
+                currentStruct.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(LlmToolGrammar.roleName(detected, msg.role())));
                 currentStruct.set(ValueLayout.ADDRESS, 8, // A C string ends at the first NUL, which would drop the rest of the message
                         arena.allocateFrom(msg.content().replace("\0", "")));
             }
