@@ -6,6 +6,7 @@ import ffm.llama.cache.KvCacheManager;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.batch.LlamaBatch;
 import ffm.llama.context.state.ContextStateIO;
+import ffm.llama.enums.KVCacheType;
 import ffm.llama.model.LlamaModel;
 import ffm.llama.utils.PerformanceMonitor;
 
@@ -52,9 +53,7 @@ public class LlamaContext implements AutoCloseable {
      */
     public LlamaContext(LlamaModel model, ModelConfig modelConfig) {
         this.model = model;
-        this.contextArena = Arena.ofConfined();
         
-       
         // Determine model config to use
         if (modelConfig != null) {
             this.modelConfig = modelConfig;
@@ -63,6 +62,11 @@ public class LlamaContext implements AutoCloseable {
         } else {
             throw new IllegalStateException("Model configuration could not be determined");
         }
+        
+        requireSupported(this.modelConfig.getCacheTypeK());
+        requireSupported(this.modelConfig.getCacheTypeV());
+        
+        this.contextArena = Arena.ofConfined();
         
         try {
             // Create context parameters struct
@@ -122,9 +126,6 @@ public class LlamaContext implements AutoCloseable {
             // Flash attention (INT, correct field name)
             LlamaBindings.CONTEXT_FLASH_ATTN_TYPE.set(contextParams, 0L, modelConfig.isFlashAttention() ? 1 : 0);
             
-            // Defragmentation threshold
-            LlamaBindings.CONTEXT_DEFRAG_THOLD.set(contextParams, 0L, modelConfig.getDefragThreshold());
-            
             // Performance metrics
             LlamaBindings.CONTEXT_NO_PERF.set(contextParams, 0L, (byte) 0);
             
@@ -138,6 +139,18 @@ public class LlamaContext implements AutoCloseable {
             
         } catch (Throwable t) {
             throw new RuntimeException("Failed to apply model config to context params", t);
+        }
+    }
+    
+    /**
+     * Reject cache types the loaded library does not have. The TurboQuant ids are not part of
+     * upstream llama.cpp, which has since assigned some of them to unrelated types.
+     */
+    private static void requireSupported(KVCacheType type) {
+        String nativeName = LlamaBindings.typeName(type.getNativeId());
+        if (nativeName != null && !nativeName.equals(type.getLlamaCppName())) {
+            throw new IllegalArgumentException("KV cache type " + type + " is not supported by the loaded llama library: ggml type "
+                    + type.getNativeId() + " is '" + nativeName + "', expected '" + type.getLlamaCppName() + "'");
         }
     }
     

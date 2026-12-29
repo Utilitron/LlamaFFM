@@ -1,5 +1,7 @@
 package ffm.llama.binding;
 
+import ffm.llama.utils.NativeMemoryUtils;
+
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -30,7 +32,9 @@ public class LlamaBindings {
             ValueLayout.ADDRESS.withName("devices"),                        // NULL-terminated list of devices to use for offloading (if NULL, all available devices are used)
             ValueLayout.ADDRESS.withName("tensor_buft_overrides"),          // Writable buffer for overrides, needs at least llama_max_tensor_buft_overrides elements
             ValueLayout.JAVA_INT.withName("n_gpu_layers"),                  // Number of layers to offload to GPU (Tier 0)
-            ValueLayout.JAVA_INT.withName("split_mode"),                    // 0=NONE, 1=LAYER, 2=ROW
+            ValueLayout.JAVA_INT.withName("split_mode"),                    // 0=NONE, 1=LAYER, 2=ROW, 3=TENSOR
+            ValueLayout.JAVA_INT.withName("load_mode"),                     // How to load the model, see LoadMode (replaces use_mmap/use_mlock/use_direct_io)
+            ValueLayout.JAVA_INT.withName("lazy_mode"),                     // On-demand tensor reading: 0=OFF, 1=AUTO, 2=ON
             ValueLayout.JAVA_INT.withName("main_gpu"),                      // Main GPU to use
             MemoryLayout.paddingLayout(4),                          // 4 bytes (Alignment)
             ValueLayout.ADDRESS.withName("tensor_split"),                   // Per-GPU tensor distribution
@@ -38,13 +42,12 @@ public class LlamaBindings {
             ValueLayout.ADDRESS.withName("progress_callback_user_data"),    // User data for callback
             ValueLayout.ADDRESS.withName("kv_overrides"),                   // Pointer to vector containing overrides
             ValueLayout.JAVA_BYTE.withName("vocab_only"),                   // Only load vocabulary
-            ValueLayout.JAVA_BYTE.withName("use_mmap"),                     // Use mmap for model loading
-            ValueLayout.JAVA_BYTE.withName("use_direct_io"),                // Use direct io, takes precedence over use_mmap when supported
-            ValueLayout.JAVA_BYTE.withName("use_mlock"),                    // Lock model in RAM (prevents swap to disk)
             ValueLayout.JAVA_BYTE.withName("check_tensors"),                // Validate tensor data
             ValueLayout.JAVA_BYTE.withName("use_extra_bufts"),              // Use extra buffer types (used for weight repacking)
             ValueLayout.JAVA_BYTE.withName("no_host"),                      // Bypass host buffer allowing extra buffers to be used
-            ValueLayout.JAVA_BYTE.withName("no_alloc")                      // Only load metadata and simulate memory allocations
+            ValueLayout.JAVA_BYTE.withName("no_alloc"),                     // Only load metadata and simulate memory allocations
+            ValueLayout.JAVA_BYTE.withName("load_mtp"),                     // Whether to load MTP layers
+            MemoryLayout.paddingLayout(2)                           // 2 bytes (Alignment)
     ).withByteAlignment(8).withName("llama_model_params");
     /**
      * Layout for llama_context_params
@@ -55,8 +58,12 @@ public class LlamaBindings {
             ValueLayout.JAVA_INT.withName("n_batch"),                       // Batch size for prompt processing
             ValueLayout.JAVA_INT.withName("n_ubatch"),                      // Physical batch size
             ValueLayout.JAVA_INT.withName("n_seq_max"),                     // Max sequences (for parallel decoding)
+            ValueLayout.JAVA_INT.withName("n_rs_seq"),                      // [EXPERIMENTAL] Recurrent-state snapshots per sequence for rollback
+            ValueLayout.JAVA_INT.withName("n_outputs_max"),                 // Max outputs in a ubatch (0 = n_batch)
+            ValueLayout.JAVA_INT.withName("n_outputs_max_per_seq"),         // Max outputs per sequence (0 = n_outputs_max)
             ValueLayout.JAVA_INT.withName("n_threads"),                     // Number of CPU threads
             ValueLayout.JAVA_INT.withName("n_threads_batch"),               // Threads for batch processing
+            ValueLayout.JAVA_INT.withName("ctx_type"),                      // Context type: 0=DEFAULT, 1=MTP
             ValueLayout.JAVA_INT.withName("rope_scaling_type"),             // RoPE scaling type
             ValueLayout.JAVA_INT.withName("pooling_type"),                  // Pooling type for embeddings
             ValueLayout.JAVA_INT.withName("attention_type"),                // Attention implementation
@@ -68,11 +75,17 @@ public class LlamaBindings {
             ValueLayout.JAVA_FLOAT.withName("yarn_beta_fast"),              // YaRN beta fast
             ValueLayout.JAVA_FLOAT.withName("yarn_beta_slow"),              // YaRN beta slow
             ValueLayout.JAVA_INT.withName("yarn_orig_ctx"),                 // YaRN original context
-            ValueLayout.JAVA_FLOAT.withName("defrag_thold"),                // KV cache defragmentation threshold
+            MemoryLayout.paddingLayout(4),                          // 4 bytes (Alignment)
             ValueLayout.ADDRESS.withName("cb_eval"),                        // Eval callback
             ValueLayout.ADDRESS.withName("cb_eval_user_data"),              // User data for eval callback
             ValueLayout.JAVA_INT.withName("type_k"),                        // KV cache data type for K
             ValueLayout.JAVA_INT.withName("type_v"),                        // KV cache data type for V
+            ValueLayout.JAVA_INT.withName("type_act"),                      // [EXPERIMENTAL] Data type for activations
+            MemoryLayout.paddingLayout(4),                          // 4 bytes (Alignment)
+            ValueLayout.JAVA_LONG.withName("moe_cache_size"),               // [EXPERIMENTAL] Device cache in bytes for MoE experts kept in host memory
+            ValueLayout.JAVA_FLOAT.withName("moe_cache_cpu_share"),         // [EXPERIMENTAL] Share of MoE cache misses computed on the CPU
+            MemoryLayout.paddingLayout(4),                          // 4 bytes (Alignment)
+            ValueLayout.ADDRESS.withName("kv_offload_dir"),                 // [EXPERIMENTAL] Directory for a file-backed KV store (Linux and macOS)
             ValueLayout.ADDRESS.withName("abort_callback"),                 // Abort callback: returns true, execution of llama_decode() will be aborted
             ValueLayout.ADDRESS.withName("abort_callback_data"),            // Currently works only with CPU execution
             ValueLayout.JAVA_BYTE.withName("embeddings"),                   // Generate embeddings only
@@ -81,9 +94,10 @@ public class LlamaBindings {
             ValueLayout.JAVA_BYTE.withName("op_offload"),                   // Offload host tensor operations to device
             ValueLayout.JAVA_BYTE.withName("swa_full"),                     // Use full-size SWA cache
             ValueLayout.JAVA_BYTE.withName("kv_unified"),                   // Use a unified buffer across the input sequences when computing the attention
-            MemoryLayout.paddingLayout(2),                          // 4 bytes (Alignment)
+            MemoryLayout.paddingLayout(2),                          // 2 bytes (Alignment)
             ValueLayout.ADDRESS.withName("samplers"),                       // [EXPERIMENTAL]
-            ValueLayout.JAVA_LONG.withName("n_samplers")                    // Backend sampler chain configuration (make sure the caller keeps the sampler chains alive)
+            ValueLayout.JAVA_LONG.withName("n_samplers"),                   // Number of entries in samplers (the caller keeps the sampler chains alive)
+            ValueLayout.ADDRESS.withName("ctx_other")                       // Source/target/parent context
     ).withByteAlignment(8).withName("llama_context_params");
     /**
      * Layout for llama_batch
@@ -114,17 +128,33 @@ public class LlamaBindings {
             ValueLayout.ADDRESS.withName("content")
     ).withByteAlignment(8).withName("llama_chat_message");
     
+    /**
+     * Layout for llama_perf_context_data
+     * Returned by value from llama_perf_context
+     */
+    public static final StructLayout PERF_CONTEXT_DATA_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_DOUBLE.withName("t_start_ms"),                 // Absolute start time
+            ValueLayout.JAVA_DOUBLE.withName("t_load_ms"),                  // Time needed for loading the model
+            ValueLayout.JAVA_DOUBLE.withName("t_p_eval_ms"),                // Time needed for processing the prompt
+            ValueLayout.JAVA_DOUBLE.withName("t_eval_ms"),                  // Time needed for generating tokens
+            ValueLayout.JAVA_INT.withName("n_p_eval"),                      // Number of prompt tokens
+            ValueLayout.JAVA_INT.withName("n_eval"),                        // Number of generated tokens
+            ValueLayout.JAVA_INT.withName("n_reused"),                      // Number of times a compute graph was reused
+            ValueLayout.JAVA_INT.withName("n_reallocs_same"),               // Graph reallocations with an unchanged graph size
+            ValueLayout.JAVA_INT.withName("n_reallocs_diff"),               // Graph reallocations with a changed graph size
+            MemoryLayout.paddingLayout(4)                           // 4 bytes (Alignment)
+    ).withByteAlignment(8).withName("llama_perf_context_data");
+    
     // ============================================================================
     // STRUCT LAYOUTS - Critical for proper FFM memory management
     // ============================================================================
     // Model
     public static final VarHandle MODEL_N_GPU_LAYERS = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("n_gpu_layers"));
-    public static final VarHandle MODEL_USE_MMAP = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("use_mmap"));
+    public static final VarHandle MODEL_LOAD_MODE = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("load_mode"));
     
     // ============================================================================
     // CACHED VARHANDLES - Context Params
     // ============================================================================
-    public static final VarHandle MODEL_USE_MLOCK = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("use_mlock"));
     // Context
     public static final VarHandle CONTEXT_N_CTX = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("n_ctx"));
     public static final VarHandle CONTEXT_N_BATCH = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("n_batch"));
@@ -137,7 +167,6 @@ public class LlamaBindings {
     public static final VarHandle CONTEXT_N_THREADS_BATCH = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("n_threads_batch"));
     public static final VarHandle CONTEXT_OFFLOAD_KQV = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("offload_kqv"));
     public static final VarHandle CONTEXT_FLASH_ATTN_TYPE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("flash_attn_type"));
-    public static final VarHandle CONTEXT_DEFRAG_THOLD = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("defrag_thold"));
     public static final VarHandle CONTEXT_NO_PERF = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("no_perf"));
     public static final VarHandle CONTEXT_EMBEDDINGS = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("embeddings"));
     public static final VarHandle CONTEXT_K_CACHE_TYPE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("type_k"));
@@ -252,6 +281,9 @@ public class LlamaBindings {
     public static final MethodHandle llama_perf_sampler_print;
     public static final MethodHandle llama_perf_sampler_reset;
     
+    // Lives in libggml-base, so it is null where dependencies are not searched for symbols (e.g. Windows)
+    private static final MethodHandle ggml_type_name;
+    
     // ============================================================================
     // CHAT TEMPLATE
     // ============================================================================
@@ -272,6 +304,9 @@ public class LlamaBindings {
             
             linker = Linker.nativeLinker();
             lookup = SymbolLookup.loaderLookup();
+            
+            // Refuse a library whose parameter structs differ from the layouts above
+            StructLayoutCheck.verify(linker, lookup);
             
             // Install logger after native library is available
             installLogCallback();
@@ -595,13 +630,13 @@ public class LlamaBindings {
             llama_state_seq_load_file = linker.downcallHandle(
                     lookup.find("llama_state_seq_load_file").orElseThrow(),
                     FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
-                            ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)
+                            ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS)
             );
             
             // Performance telemetry
             llama_perf_context = linker.downcallHandle(
                     lookup.find("llama_perf_context").orElseThrow(),
-                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS)
+                    FunctionDescriptor.of(PERF_CONTEXT_DATA_LAYOUT, ValueLayout.ADDRESS)
             );
             
             llama_perf_context_print = linker.downcallHandle(
@@ -623,6 +658,11 @@ public class LlamaBindings {
                     lookup.find("llama_perf_sampler_reset").orElseThrow(),
                     FunctionDescriptor.ofVoid(ValueLayout.ADDRESS)
             );
+            
+            ggml_type_name = lookup.find("ggml_type_name")
+                    .map(address -> linker.downcallHandle(address,
+                            FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_INT)))
+                    .orElse(null);
             
             // Grammar Sampler
             llama_sampler_init_grammar = linker.downcallHandle(
@@ -676,6 +716,21 @@ public class LlamaBindings {
             llama_backend_free.invoke();
         } catch (Throwable t) {
             throw new RuntimeException("Failed to free llama backend", t);
+        }
+    }
+    
+    /**
+     * Get the loaded library's name for a ggml tensor type
+     *
+     * @return the name, "none" for an id the library does not define, or null if it does not expose type names
+     */
+    public static String typeName(int typeId) {
+        if (ggml_type_name == null) return null;
+        try {
+            MemorySegment name = (MemorySegment) ggml_type_name.invoke(typeId);
+            return name.address() == 0L ? "none" : NativeMemoryUtils.readCString(name);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to get name of ggml type " + typeId, t);
         }
     }
     

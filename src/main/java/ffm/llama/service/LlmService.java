@@ -132,7 +132,6 @@ public class LlmService implements AutoCloseable {
                         .contextSize(model.getTrainContextSize())
                         .batchSize(512)
                         .cpuThreads(4)
-                        .defragThreshold(0.1f)
                         .flashAttention(true)
                         .build();
             }

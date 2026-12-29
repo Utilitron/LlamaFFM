@@ -8,6 +8,7 @@ import ffm.llama.config.ModelConfig;
 import ffm.llama.context.LlamaContext;
 import ffm.llama.model.LlamaModel;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -112,6 +113,20 @@ class ContextStateIT extends IntegrationTestBase {
             assertEquals(stateSize, read, "loadState should read exactly stateSize bytes");
         }
         
+        assertEquals(promptTokens.length - 1, kvCache.getMaxSequencePosition(0));
+    }
+    
+    @Test
+    @DisplayName("Should restore a sequence saved to a file")
+    void shouldSaveAndLoadSequenceFile(@TempDir Path dir) {
+        prefill();
+        String file = dir.resolve("seq.bin").toString();
+        assertTrue(stateIO.saveSequenceToFile(file, 0) > 0);
+        
+        kvCache.clearKvCache();
+        assertEquals(-1, kvCache.getMaxSequencePosition(0));
+        
+        assertTrue(stateIO.loadSequenceFromFile(file, 0) > 0);
         assertEquals(promptTokens.length - 1, kvCache.getMaxSequencePosition(0));
     }
 }
