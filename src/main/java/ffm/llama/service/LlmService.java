@@ -20,6 +20,8 @@ import ffm.llama.utils.TemplateDetector;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.BlockingQueue;
@@ -116,6 +118,11 @@ public class LlmService implements AutoCloseable {
         try {
             // Check if already loaded
             if (loadedModels.containsKey(modelName)) {
+                // Models are identified by file name, so never answer for a different file
+                String loadedPath = loadedModels.get(modelName).model.getPath();
+                if (!isSameFile(loadedPath, modelPath)) {
+                    throw new IllegalStateException("A different model with this file name is already loaded: " + loadedPath);
+                }
                 if (verbose) System.out.println("Model already loaded: " + modelName);
                 return modelName;
             }
@@ -137,7 +144,13 @@ public class LlmService implements AutoCloseable {
             }
             
             // Create context pool and register immediately
-            ModelContextPool pool = new ModelContextPool(model, finalConfig, poolSize);
+            ModelContextPool pool;
+            try {
+                pool = new ModelContextPool(model, finalConfig, poolSize);
+            } catch (RuntimeException e) {
+                model.close();
+                throw e;
+            }
             loadedModels.put(modelName, pool);
             
             // Obtain first context for state restore / info (safe – pool is pre‑filled)
@@ -185,6 +198,14 @@ public class LlmService implements AutoCloseable {
             throw new RuntimeException("Failed to load model: " + modelName, e);
         } finally {
             serviceLock.writeLock().unlock();
+        }
+    }
+    
+    private static boolean isSameFile(String first, String second) {
+        try {
+            return Files.isSameFile(Paths.get(first), Paths.get(second));
+        } catch (IOException e) {
+            return false;
         }
     }
     
@@ -278,7 +299,8 @@ public class LlmService implements AutoCloseable {
                 MemorySegment currentStruct = chatArray.asSlice(i * LlamaBindings.CHAT_LAYOUT.byteSize());
                 
                 currentStruct.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(msg.role().getValue()));
-                currentStruct.set(ValueLayout.ADDRESS, 8, arena.allocateFrom(msg.content()));
+                currentStruct.set(ValueLayout.ADDRESS, 8, // A C string ends at the first NUL, which would drop the rest of the message
+                        arena.allocateFrom(msg.content().replace("\0", "")));
             }
             
             // First Pass: Get the required buffer size
@@ -392,7 +414,7 @@ public class LlmService implements AutoCloseable {
                 .model(model)
                 .context(ctx)
                 .sampler(samplerConfig)
-                .contextStrategy(ContextStrategy.slidingWindow(contextSize, 0.5, 256))
+                .contextStrategy(ContextStrategy.slidingWindow(contextSize))
                 .verbose(verbose)
                 .build()) {
             
@@ -745,10 +767,15 @@ public class LlmService implements AutoCloseable {
             this.availableContexts = new LinkedBlockingQueue<>(poolSize);
             this.allContexts = ConcurrentHashMap.newKeySet();
             this.lastUsedMs = System.currentTimeMillis();
-            for (int i = 0; i < poolSize; i++) {
-                LlamaContext ctx = new LlamaContext(model, config);
-                availableContexts.offer(ctx);
-                allContexts.add(ctx);
+            try {
+                for (int i = 0; i < poolSize; i++) {
+                    LlamaContext ctx = new LlamaContext(model, config);
+                    availableContexts.offer(ctx);
+                    allContexts.add(ctx);
+                }
+            } catch (RuntimeException e) {
+                close();
+                throw e;
             }
         }
         

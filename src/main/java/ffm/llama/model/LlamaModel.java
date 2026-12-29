@@ -51,7 +51,8 @@ public class LlamaModel implements AutoCloseable {
      */
     public LlamaModel(String path, ModelConfig modelConfig) {
         this.modelPath = path;
-        this.modelArena = Arena.ofConfined();
+        // Shared, so that the model can be closed from another thread, such as a shutdown hook
+        this.modelArena = Arena.ofShared();
         
         try {
             // Allocate path string in model's arena
@@ -258,6 +259,18 @@ public class LlamaModel implements AutoCloseable {
     }
     
     /**
+     * Whether a token ends generation. A model can have more of these than its EOS and EOT tokens.
+     */
+    public boolean isEndOfGeneration(int tokenId) {
+        ensureNotClosed();
+        try {
+            return (boolean) LlamaBindings.llama_vocab_is_eog.invoke(vocabPtr, tokenId);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to check for end of generation", t);
+        }
+    }
+    
+    /**
      * Get newline token ID
      */
     public int getNewlineToken() {
@@ -350,6 +363,7 @@ public class LlamaModel implements AutoCloseable {
      */
     public byte[] tokenToBytes(int tokenId) {
         ensureNotClosed();
+        requireValidToken(tokenId);
         try (Arena tempArena = Arena.ofConfined()) {
             // llama_token_to_piece signature:
             // int32_t llama_token_to_piece(vocab, token, buf, length, lstrip, special)
@@ -380,12 +394,7 @@ public class LlamaModel implements AutoCloseable {
      */
     public String detokenize(int[] tokens, boolean special, boolean unparse) {
         ensureNotClosed();
-        // Reject invalid token IDs before touching native code
-        for (int token : tokens) {
-            if (token < 0 || token >= nVocab) {
-                throw new IllegalArgumentException("Invalid token ID: " + token);
-            }
-        }
+        for (int token : tokens) requireValidToken(token);
         
         try (Arena tempArena = Arena.ofConfined()) {
             // Allocate token array
@@ -394,28 +403,37 @@ public class LlamaModel implements AutoCloseable {
                 tokenSeg.setAtIndex(ValueLayout.JAVA_INT, i, tokens[i]);
             }
             
-            // Allocate output buffer
             int bufSize = tokens.length * 8 + 256;
-            MemorySegment textBuf = tempArena.allocate(bufSize);
-            
-            // Call llama_detokenize
-            int len = (int) LlamaBindings.llama_detokenize.invoke(
-                    vocabPtr,
-                    tokenSeg,
-                    tokens.length,
-                    textBuf,
-                    bufSize,
-                    special,
-                    unparse
-            );
-            
-            if (len < 0) {
-                throw new RuntimeException("Detokenization failed with code: " + len);
+            while (true) {
+                MemorySegment textBuf = tempArena.allocate(bufSize);
+                
+                // Call llama_detokenize
+                int len = (int) LlamaBindings.llama_detokenize.invoke(
+                        vocabPtr,
+                        tokenSeg,
+                        tokens.length,
+                        textBuf,
+                        bufSize,
+                        special,
+                        unparse
+                );
+                if (len >= 0) return NativeMemoryUtils.readCStringExact(textBuf, len);
+                
+                // A negative result is the size the text needs
+                if (-len <= bufSize) throw new RuntimeException("Detokenization failed with code: " + len);
+                bufSize = -len;
             }
-            
-            return NativeMemoryUtils.readCStringExact(textBuf, len);
         } catch (Throwable t) {
             throw new RuntimeException("Failed to detokenize", t);
+        }
+    }
+    
+    /**
+     * Reject invalid token IDs before touching native code, which would end the JVM
+     */
+    private void requireValidToken(int token) {
+        if (token < 0 || token >= nVocab) {
+            throw new IllegalArgumentException("Invalid token ID: " + token);
         }
     }
     

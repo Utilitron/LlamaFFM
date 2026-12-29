@@ -89,16 +89,16 @@ public class ContextStateManager {
                 long bytesRead = ctx.contextStateIO().loadState(stateBuffer, stateSize);
                 
                 if (bytesRead != stateSize) {
-                    System.err.printf("State restore size mismatch: expected %d, read %d", stateSize, bytesRead);
+                    System.err.printf("State restore size mismatch: expected %d, read %d%n", stateSize, bytesRead);
                     return false;
                 }
                 
-                System.out.printf("Restored KV cache for %s (%.2f MB, age: %d ms)", cachedState.modelPath(), cachedState.getSizeMB(), cachedState.getAgeMs());
+                System.out.printf("Restored KV cache for %s (%.2f MB, age: %d ms)%n", cachedState.modelPath(), cachedState.getSizeMB(), cachedState.getAgeMs());
                 
                 return true;
             }
         } catch (Exception e) {
-            System.err.printf("Failed to restore context: " + e.getMessage());
+            System.err.println("Failed to restore context: " + e.getMessage());
             e.printStackTrace();
             return false;
         }

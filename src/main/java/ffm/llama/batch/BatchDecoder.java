@@ -21,7 +21,7 @@ public class BatchDecoder {
      * @return 0 on success, non-zero on error
      */
     public int decode(LlamaBatch batch) {
-        if (this.ctx == null || this.ctx == MemorySegment.NULL) {
+        if (this.ctx == null || this.ctx.equals(MemorySegment.NULL)) {
             throw new IllegalStateException("LlamaContext is not initialized or has been closed.");
         }
         

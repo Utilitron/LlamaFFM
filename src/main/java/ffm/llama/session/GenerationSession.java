@@ -15,6 +15,7 @@ import ffm.llama.session.metrics.SessionMetrics;
 import ffm.llama.session.strategy.ContextStrategy;
 import ffm.llama.utils.Utf8StreamDecoder;
 
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -36,6 +37,7 @@ public class GenerationSession implements AutoCloseable {
     
     private int[] cachedTokens;
     private int cachePosition;
+    private boolean readyToSample;
     private boolean closed;
     
     private GenerationSession(Builder builder) {
@@ -103,8 +105,9 @@ public class GenerationSession implements AutoCloseable {
             }
             
             // Update session state
-            cachedTokens = tokens.clone();
+            cachedTokens = appendTokens(cachedTokens, tokens);
             cachePosition += processed;
+            readyToSample = true;
             
             long elapsedNanos = System.nanoTime() - startNanos;
             metrics.recordPrefill(processed, elapsedNanos);
@@ -129,9 +132,14 @@ public class GenerationSession implements AutoCloseable {
      *                  ends in the middle of a character; the token that completes it brings the whole character.
      * @param maxTokens Maximum tokens to generate (0 = unlimited, until EOS)
      * @return Number of tokens generated
+     * @throws IllegalStateException if nothing was prefilled since the session started, was reset or was restored
      */
     public int generate(Consumer<String> callback, int maxTokens) {
         ensureNotClosed();
+        // llama.cpp aborts the process when there is no decoded token to sample after
+        if (!readyToSample) {
+            throw new IllegalStateException("Prefill at least one token before generating");
+        }
         
         long startNanos = System.nanoTime();
         int generated = 0;
@@ -210,6 +218,7 @@ public class GenerationSession implements AutoCloseable {
         context.kvCache().clearKvCache();
         cachedTokens = new int[0];
         cachePosition = 0;
+        readyToSample = false;
         metrics.reset();
     }
     
@@ -249,6 +258,7 @@ public class GenerationSession implements AutoCloseable {
         if (success) {
             // Update session state to match restored context
             this.cachePosition = state.getNTokens();
+            this.readyToSample = false; // The state holds no logits
             this.cachedTokens = new int[0]; // Unknown tokens - state only stores position
             
             if (config.verbose()) {
@@ -276,8 +286,14 @@ public class GenerationSession implements AutoCloseable {
         }
     }
     
+    private static int[] appendTokens(int[] cached, int[] tokens) {
+        int[] all = Arrays.copyOf(cached, cached.length + tokens.length);
+        System.arraycopy(tokens, 0, all, cached.length, tokens.length);
+        return all;
+    }
+    
     private boolean isTerminalToken(int token) {
-        return token == model.getEosToken() || token == model.getEotToken();
+        return model.isEndOfGeneration(token);
     }
     
     private void handleContextManagement() {
@@ -287,6 +303,7 @@ public class GenerationSession implements AutoCloseable {
             case SHIFT_LEFT -> {
                 int removed = context.kvCache().shiftContextLeft(action.parameter());
                 if (removed > 0) {
+                    metrics.recordContextShift();
                     cachePosition -= removed;
                     // Trim cached tokens array
                     if (cachedTokens.length > action.parameter()) {
@@ -304,6 +321,7 @@ public class GenerationSession implements AutoCloseable {
             }
             case CLEAR_CACHE -> {
                 context.kvCache().clearKvCache();
+                metrics.recordContextClear();
                 cachePosition = 0;
                 cachedTokens = new int[0];
                 
@@ -384,11 +402,7 @@ public class GenerationSession implements AutoCloseable {
             }
             if (contextStrategy == null) {
                 // Default to sliding window with 50% keep ratio
-                contextStrategy = ContextStrategy.slidingWindow(
-                        context.getModelConfig().getContextSize(),
-                        0.5,
-                        256
-                );
+                contextStrategy = ContextStrategy.slidingWindow(context.getModelConfig().getContextSize());
             }
             
             return new GenerationSession(this);

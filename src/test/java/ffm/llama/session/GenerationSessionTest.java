@@ -106,7 +106,7 @@ class GenerationSessionTest {
         @Test
         @DisplayName("Should call sampler, callback, and decode until EOS")
         void shouldCallSamplerCallbackAndDecodeUntilEOS() {
-            when(model.getEosToken()).thenReturn(42);
+            when(model.isEndOfGeneration(anyInt())).thenAnswer(call -> call.<Integer>getArgument(0) == 42);
             when(model.tokenToBytes(anyInt())).thenReturn("A".getBytes());
             when(decoder.decode(any(LlamaBatch.class))).thenReturn(0);
             when(sampler.sample(context, -1)).thenReturn(1, 2, 42);  // 2 tokens then EOS
@@ -115,6 +115,7 @@ class GenerationSessionTest {
             Consumer<String> callback = mock(Consumer.class);
             
             GenerationSession session = baseBuilder.build();
+            session.prefill(new int[]{7});
             int generated = session.generate(callback, 0);
             
             assertEquals(2, generated);
@@ -122,24 +123,42 @@ class GenerationSessionTest {
         }
         
         @Test
+        @DisplayName("Should refuse to generate before a prefill, after a reset and after a restore")
+        void shouldRequirePrefill() {
+            when(decoder.decode(any(LlamaBatch.class))).thenReturn(0);
+            when(stateSerializer.restoreContext(any(), any())).thenReturn(true);
+            GenerationSession session = baseBuilder.build();
+            assertThrows(IllegalStateException.class, () -> session.generate(t -> {}, 1));
+            session.prefill(new int[]{7});
+            session.reset();
+            assertThrows(IllegalStateException.class, () -> session.generate(t -> {}, 1));
+            session.prefill(new int[]{7});
+            session.restore(mock(CachedContextState.class));
+            assertThrows(IllegalStateException.class, () -> session.generate(t -> {}, 1));
+            verifyNoInteractions(sampler);
+        }
+        
+        @Test
         @DisplayName("Should join characters split across tokens")
         void shouldJoinSplitCharacters() {
             byte[] llama = "\uD83E\uDD99".getBytes(StandardCharsets.UTF_8);
-            when(model.getEosToken()).thenReturn(42);
+            when(model.isEndOfGeneration(anyInt())).thenAnswer(call -> call.<Integer>getArgument(0) == 42);
             when(model.tokenToBytes(1)).thenReturn(Arrays.copyOfRange(llama, 0, 2));
             when(model.tokenToBytes(2)).thenReturn(Arrays.copyOfRange(llama, 2, 4));
             when(decoder.decode(any(LlamaBatch.class))).thenReturn(0);
             when(sampler.sample(context, -1)).thenReturn(1, 2, 42);
             
             List<String> pieces = new ArrayList<>();
-            baseBuilder.build().generate(pieces::add, 0);
+            GenerationSession session = baseBuilder.build();
+            session.prefill(new int[]{7});
+            session.generate(pieces::add, 0);
             assertEquals(List.of("", "\uD83E\uDD99"), pieces);
         }
         
         @Test
         @DisplayName("Should invoke context management when needed")
         void shouldInvokeContextManagementWhenNeeded() {
-            when(model.getEosToken()).thenReturn(42);
+            when(model.isEndOfGeneration(anyInt())).thenAnswer(call -> call.<Integer>getArgument(0) == 42);
             when(model.tokenToBytes(anyInt())).thenReturn("X".getBytes());
             when(decoder.decode(any(LlamaBatch.class))).thenReturn(0);
             when(sampler.sample(context, -1)).thenReturn(1, 42);
@@ -149,6 +168,7 @@ class GenerationSessionTest {
                     .thenReturn(ContextStrategy.ManagementAction.none());
 
             GenerationSession session = baseBuilder.build();
+            session.prefill(new int[]{7});
             session.generate(t -> {}, 0);
             verify(contextStrategy, atLeastOnce()).manage(anyInt(), any(), eq(context));
         }

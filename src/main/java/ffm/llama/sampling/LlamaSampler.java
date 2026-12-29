@@ -43,12 +43,17 @@ public class LlamaSampler implements AutoCloseable {
             // Initialize sampler chain
             this.samplerChain = (MemorySegment) LlamaBindings.llama_sampler_chain_init.invoke(chainParams);
             
-            if (samplerChain == MemorySegment.NULL) {
+            if (samplerChain.equals(MemorySegment.NULL)) {
                 throw new RuntimeException("Failed to initialize sampler chain");
             }
             
             // Add samplers based on configuration
-            buildSamplerChain(config);
+            try {
+                buildSamplerChain(config);
+            } catch (Throwable t) {
+                close();
+                throw t;
+            }
             
         } catch (Throwable t) {
             throw new RuntimeException("Failed to create sampler", t);
@@ -59,7 +64,24 @@ public class LlamaSampler implements AutoCloseable {
      * Build the sampler chain based on configuration
      */
     private void buildSamplerChain(SamplerConfig config) throws Throwable {
-        // Apply temperature first (if not 1.0)
+        // The grammar goes first: top-k and top-p could otherwise remove every token it allows
+        if (config.grammar != null) {
+            if (vocabPtr == null) throw new IllegalArgumentException("A grammar needs the model's vocabulary");
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment root = arena.allocateFrom(config.grammar.rootRule());
+                MemorySegment gbnf = arena.allocateFrom(config.grammar.gbnf());
+                
+                // Initialize the grammar sampler
+                MemorySegment gSampler = (MemorySegment) LlamaBindings.llama_sampler_init_grammar.invoke(vocabPtr, gbnf, root);
+                if (gSampler.equals(MemorySegment.NULL)) {
+                    throw new IllegalArgumentException("Invalid grammar: " + config.grammar.gbnf());
+                }
+                
+                LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, gSampler);
+            }
+        }
+        
+        // Apply temperature (if not 1.0)
         if (Math.abs(config.temperature - 1.0f) > 0.01f) {
             MemorySegment tempSampler = (MemorySegment) LlamaBindings.llama_sampler_init_temp.invoke(config.temperature);
             LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, tempSampler);
@@ -81,19 +103,6 @@ public class LlamaSampler implements AutoCloseable {
         if (config.minP > 0.0f) {
             MemorySegment minPSampler = (MemorySegment) LlamaBindings.llama_sampler_init_min_p.invoke(config.minP, 1L);
             LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, minPSampler);
-        }
-        
-        // Apply Grammar Constraint
-        if (config.grammar != null) {
-            try (Arena arena = Arena.ofConfined()) {
-                MemorySegment root = arena.allocateFrom(config.grammar.rootRule());
-                MemorySegment gbnf = arena.allocateFrom(config.grammar.gbnf());
-                
-                // Initialize the grammar sampler
-                MemorySegment gSampler = (MemorySegment) LlamaBindings.llama_sampler_init_grammar.invoke(vocabPtr, gbnf, root);
-                
-                LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, gSampler);
-            }
         }
         
         // Final sampler - greedy or random

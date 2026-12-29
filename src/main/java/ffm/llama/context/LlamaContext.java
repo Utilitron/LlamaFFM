@@ -24,7 +24,8 @@ public class LlamaContext implements AutoCloseable {
      * Maximum physical batch size (ubatch) for processing.
      * This is a hardware/performance limit enforced by llama.cpp to prevent
      * memory issues and ensure efficient batching. The physical batch size
-     * is capped at 512 regardless of the logical batch size configuration.
+     * is capped at 512 regardless of the logical batch size configuration,
+     * except for embeddings.
      */
     private static final int MAX_PHYSICAL_BATCH_SIZE = 512;
     
@@ -66,7 +67,8 @@ public class LlamaContext implements AutoCloseable {
         requireSupported(this.modelConfig.getCacheTypeK());
         requireSupported(this.modelConfig.getCacheTypeV());
         
-        this.contextArena = Arena.ofConfined();
+        // Shared, so that the context can be closed from another thread, such as a shutdown hook
+        this.contextArena = Arena.ofShared();
         
         try {
             // Create context parameters struct
@@ -84,9 +86,9 @@ public class LlamaContext implements AutoCloseable {
             // Create context
             this.ctx = (MemorySegment) LlamaBindings.llama_init_from_model.invoke(model.ptr(), contextParams);
             
-            if (ctx == MemorySegment.NULL) {
-                try { contextArena.close(); } catch (Exception ignored) {}
-                throw new RuntimeException("Failed to create context");
+            if (ctx.equals(MemorySegment.NULL)) {
+                throw new RuntimeException("llama.cpp rejected the context settings or ran out of memory. "
+                        + "LlamaBindings.enableLogging() shows the reason");
             }
             
             this.kvCache = new KvCacheManager(ctx, model);
@@ -111,8 +113,11 @@ public class LlamaContext implements AutoCloseable {
             // Batch size
             LlamaBindings.CONTEXT_N_BATCH.set(contextParams, 0L, modelConfig.getBatchSize());
             
-            // Physical batch size
-            LlamaBindings.CONTEXT_N_UBATCH.set(contextParams, 0L, Math.min(MAX_PHYSICAL_BATCH_SIZE, modelConfig.getBatchSize()));
+            // Physical batch size. Embedding models read the whole input in one physical batch
+            int physicalBatchSize = modelConfig.isEmbeddings()
+                    ? modelConfig.getBatchSize()
+                    : Math.min(MAX_PHYSICAL_BATCH_SIZE, modelConfig.getBatchSize());
+            LlamaBindings.CONTEXT_N_UBATCH.set(contextParams, 0L, physicalBatchSize);
             
             // CPU threads
             LlamaBindings.CONTEXT_N_THREADS.set(contextParams, 0L, modelConfig.getCpuThreads());

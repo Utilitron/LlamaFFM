@@ -27,7 +27,7 @@ public class KvCacheManager {
      */
     private MemorySegment getMemoryHandle() {
         try {
-            if (ctx == null || ctx == MemorySegment.NULL) {
+            if (ctx == null || ctx.equals(MemorySegment.NULL)) {
                 return MemorySegment.NULL;
             }
             return (MemorySegment) LlamaBindings.llama_get_memory.invoke(ctx);
@@ -41,7 +41,7 @@ public class KvCacheManager {
      * Use when starting a fresh conversation
      */
     public void clearKvCache() {
-        if (this.ctx == null || this.ctx == MemorySegment.NULL) {
+        if (this.ctx == null || this.ctx.equals(MemorySegment.NULL)) {
             // Log or silently return if the context isn't active
             return;
         }
@@ -75,6 +75,12 @@ public class KvCacheManager {
             return 0;
         }
         
+        // llama.cpp aborts the process when asked to shift a cache that cannot be shifted
+        if (!canShift()) {
+            throw new IllegalStateException("The context is full, and this model does not support discarding its oldest tokens. "
+                    + "Use a larger context size or limit the number of generated tokens");
+        }
+        
         int tokensToRemove = currentTokens - keepTokens;
         
         // posEnd is exclusive
@@ -89,6 +95,17 @@ public class KvCacheManager {
         );
         
         return tokensToRemove;
+    }
+    
+    /**
+     * Whether the positions in this cache can be shifted
+     */
+    public boolean canShift() {
+        try {
+            return (boolean) LlamaBindings.llama_memory_can_shift.invoke(getMemoryHandle());
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to check whether the KV cache can shift", t);
+        }
     }
     
     /**
