@@ -6,7 +6,7 @@
 
     <groupId>io.github.utilitron</groupId>
     <artifactId>LlamaFFM</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0-SNAPSHOT</version>
 
     <name>LlamaFFM</name>
     <description>Java bindings for llama.cpp using the Foreign Function &amp; Memory API</description>
