@@ -33,22 +33,28 @@ llama.cpp passes its parameter structs by value and changes them between builds.
 **Tested OS**: Linux (Ubuntu), CPU backend. Build 8562 was tested on Ubuntu/Mint with the Vulkan backend.
 
 
-### Building the Library
-LlamaFFM is not yet published to Maven Central. You must build and install it locally:
+### Maven Dependency
+LlamaFFM is not on Maven Central yet. Download `LlamaFFM-1.0.0.jar` from the [1.0.0 release](https://github.com/Utilitron/LlamaFFM/releases/tag/v1.0.0) and add it to your local Maven repository:
 
 ```bash
-git clone https://github.com/Utilitron/LlamaFFM.git
-cd LlamaFFM
-mvn clean install
+mvn org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file -Dfile=LlamaFFM-1.0.0.jar
 ```
 
-### Maven Dependency
 ```xml
 <dependency>
     <groupId>io.github.utilitron</groupId>
     <artifactId>LlamaFFM</artifactId>
     <version>1.0.0</version>
 </dependency>
+```
+
+### Building from Source
+The `main` branch holds the next version, `1.1.0-SNAPSHOT`. To build and install it:
+
+```bash
+git clone https://github.com/Utilitron/LlamaFFM.git
+cd LlamaFFM
+mvn clean install
 ```
 
 ## Native Library Loading
