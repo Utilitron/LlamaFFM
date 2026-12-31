@@ -17,6 +17,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -120,8 +121,21 @@ public class LlamaModel implements AutoCloseable {
             // Set GPU layers (0 = CPU only, >0 = offload N layers to GPU)
             LlamaBindings.MODEL_N_GPU_LAYERS.set(modelParams, 0L, config.getGpuLayers());
             
+            LoadMode loadMode = config.getLoadMode() != null
+                    ? config.getLoadMode() : LoadMode.of(config.isUseMmap(), config.isUseMlock());
+            
             // Set load mode: mmap (memory-mapped file I/O for SSD offloading) and mlock (prevent swapping)
-            LlamaBindings.MODEL_LOAD_MODE.set(modelParams, 0L, LoadMode.of(config.isUseMmap(), config.isUseMlock()).getValue());
+            LlamaBindings.MODEL_LOAD_MODE.set(modelParams, 0L, loadMode.getValue());
+            LlamaBindings.MODEL_LAZY_MODE.set(modelParams, 0L, config.getLazyMode().getValue());
+            LlamaBindings.MODEL_CHECK_TENSORS.set(modelParams, 0L, (byte) (config.isCheckTensors() ? 1 : 0));
+            LlamaBindings.MODEL_USE_EXTRA_BUFTS.set(modelParams, 0L, (byte) (config.isRepackWeights() ? 1 : 0));
+            LlamaBindings.MODEL_NO_HOST.set(modelParams, 0L, (byte) (config.isHostBuffers() ? 0 : 1));
+            if (!config.getMetadataOverrides().isEmpty()) {
+                LlamaBindings.MODEL_KV_OVERRIDES.set(modelParams, 0L, metadataOverrides(config.getMetadataOverrides()));
+            }
+            if (config.getLoadProgress() != null) {
+                LlamaBindings.MODEL_PROGRESS_CALLBACK.set(modelParams, 0L, LlamaBindings.progressCallback(config.getLoadProgress(), modelArena));
+            }
             
             // Keep MoE experts in RAM
             String expertPattern = cpuExpertPattern(config);
@@ -136,6 +150,39 @@ public class LlamaModel implements AutoCloseable {
         } catch (Throwable t) {
             throw new RuntimeException("Failed to apply model config to model params", t);
         }
+    }
+    
+    private MemorySegment metadataOverrides(Map<String, Object> overrides) {
+        // Zeroed, so the empty key of the last element ends the list
+        MemorySegment list = modelArena.allocate(LlamaBindings.KV_OVERRIDE_LAYOUT, overrides.size() + 1);
+        long offset = 0;
+        for (Map.Entry<String, Object> override : overrides.entrySet()) {
+            MemorySegment entry = list.asSlice(offset, LlamaBindings.KV_OVERRIDE_LAYOUT);
+            entry.setString(LlamaBindings.KV_OVERRIDE_KEY_OFFSET, override.getKey());
+            long value = LlamaBindings.KV_OVERRIDE_VALUE_OFFSET;
+            int tag = switch (override.getValue()) {
+                case Boolean flag -> {
+                    entry.set(ValueLayout.JAVA_BOOLEAN, value, flag);
+                    yield 2;
+                }
+                case String text -> {
+                    entry.setString(value, text);
+                    yield 3;
+                }
+                case Number number when number instanceof Float || number instanceof Double -> {
+                    entry.set(ValueLayout.JAVA_DOUBLE, value, number.doubleValue());
+                    yield 1;
+                }
+                case Number number -> {
+                    entry.set(ValueLayout.JAVA_LONG, value, number.longValue());
+                    yield 0;
+                }
+                default -> throw new IllegalArgumentException("Invalid metadata value for " + override.getKey());
+            };
+            entry.set(ValueLayout.JAVA_INT, 0, tag);
+            offset += LlamaBindings.KV_OVERRIDE_LAYOUT.byteSize();
+        }
+        return list;
     }
     
     /**

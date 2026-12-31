@@ -4,8 +4,10 @@ import ffm.llama.batch.BatchDecoder;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.cache.KvCacheManager;
 import ffm.llama.config.ModelConfig;
+import ffm.llama.config.RopeScaling;
 import ffm.llama.batch.LlamaBatch;
 import ffm.llama.context.state.ContextStateIO;
+import ffm.llama.enums.FlashAttentionType;
 import ffm.llama.enums.KVCacheType;
 import ffm.llama.model.LlamaModel;
 import ffm.llama.utils.PerformanceMonitor;
@@ -115,7 +117,9 @@ public class LlamaContext implements AutoCloseable {
             LlamaBindings.CONTEXT_N_BATCH.set(contextParams, 0L, modelConfig.getBatchSize());
             
             // Physical batch size. Embedding models read the whole input in one physical batch
-            int physicalBatchSize = modelConfig.isEmbeddings()
+            int physicalBatchSize = modelConfig.getPhysicalBatchSize() > 0
+                    ? modelConfig.getPhysicalBatchSize()
+                    : modelConfig.isEmbeddings()
                     ? modelConfig.getBatchSize()
                     : Math.min(MAX_PHYSICAL_BATCH_SIZE, modelConfig.getBatchSize());
             LlamaBindings.CONTEXT_N_UBATCH.set(contextParams, 0L, physicalBatchSize);
@@ -124,13 +128,16 @@ public class LlamaContext implements AutoCloseable {
             LlamaBindings.CONTEXT_N_THREADS.set(contextParams, 0L, modelConfig.getCpuThreads());
             
             // Batch threads
-            LlamaBindings.CONTEXT_N_THREADS_BATCH.set(contextParams, 0L, modelConfig.getCpuThreads());
+            LlamaBindings.CONTEXT_N_THREADS_BATCH.set(contextParams, 0L,
+                    modelConfig.getBatchThreads() > 0 ? modelConfig.getBatchThreads() : modelConfig.getCpuThreads());
             
             // KV cache offloading
             LlamaBindings.CONTEXT_OFFLOAD_KQV.set(contextParams, 0L, (byte) (modelConfig.isOffloadKvToGpu() ? 1 : 0));
             
             // Flash attention (INT, correct field name)
-            LlamaBindings.CONTEXT_FLASH_ATTN_TYPE.set(contextParams, 0L, modelConfig.isFlashAttention() ? 1 : 0);
+            FlashAttentionType flashAttention = modelConfig.isFlashAttention() ? FlashAttentionType.ENABLED
+                    : modelConfig.isAutoFlashAttention() ? FlashAttentionType.AUTO : FlashAttentionType.DISABLED;
+            LlamaBindings.CONTEXT_FLASH_ATTN_TYPE.set(contextParams, 0L, flashAttention.getValue());
             
             // Performance metrics
             LlamaBindings.CONTEXT_NO_PERF.set(contextParams, 0L, (byte) 0);
@@ -145,6 +152,35 @@ public class LlamaContext implements AutoCloseable {
             // MoE cache
             LlamaBindings.CONTEXT_MOE_CACHE_SIZE.set(contextParams, 0L, modelConfig.getMoeCacheMiB() * 1024L * 1024L);
             LlamaBindings.CONTEXT_MOE_CACHE_CPU_SHARE.set(contextParams, 0L, modelConfig.getMoeCacheCpuShare());
+            
+            // Sequences and KV cache layout
+            LlamaBindings.CONTEXT_N_SEQ_MAX.set(contextParams, 0L, modelConfig.getMaxSequences());
+            LlamaBindings.CONTEXT_SWA_FULL.set(contextParams, 0L, (byte) (modelConfig.isFullSlidingWindowCache() ? 1 : 0));
+            LlamaBindings.CONTEXT_KV_UNIFIED.set(contextParams, 0L, (byte) (modelConfig.isUnifiedKvCache() ? 1 : 0));
+            if (modelConfig.getKvOffloadDirectory() != null) {
+                LlamaBindings.CONTEXT_KV_OFFLOAD_DIR.set(contextParams, 0L,
+                        contextArena.allocateFrom(modelConfig.getKvOffloadDirectory().toString()));
+            }
+            
+            // Computation
+            LlamaBindings.CONTEXT_POOLING_TYPE.set(contextParams, 0L, modelConfig.getPoolingType().getValue());
+            LlamaBindings.CONTEXT_ATTENTION_TYPE.set(contextParams, 0L, modelConfig.getAttentionType().getValue());
+            LlamaBindings.CONTEXT_OP_OFFLOAD.set(contextParams, 0L, (byte) (modelConfig.isOffloadOperations() ? 1 : 0));
+            if (modelConfig.isBf16Activations()) {
+                LlamaBindings.CONTEXT_TYPE_ACT.set(contextParams, 0L, KVCacheType.BF16.getNativeId());
+            }
+            
+            RopeScaling rope = modelConfig.getRopeScaling();
+            if (rope != null) {
+                LlamaBindings.CONTEXT_ROPE_SCALING_TYPE.set(contextParams, 0L, rope.type().getValue());
+                LlamaBindings.CONTEXT_ROPE_FREQ_BASE.set(contextParams, 0L, rope.frequencyBase());
+                LlamaBindings.CONTEXT_ROPE_FREQ_SCALE.set(contextParams, 0L, rope.frequencyScale());
+                LlamaBindings.CONTEXT_YARN_EXT_FACTOR.set(contextParams, 0L, rope.extFactor());
+                LlamaBindings.CONTEXT_YARN_ATTN_FACTOR.set(contextParams, 0L, rope.attnFactor());
+                LlamaBindings.CONTEXT_YARN_BETA_FAST.set(contextParams, 0L, rope.betaFast());
+                LlamaBindings.CONTEXT_YARN_BETA_SLOW.set(contextParams, 0L, rope.betaSlow());
+                LlamaBindings.CONTEXT_YARN_ORIG_CTX.set(contextParams, 0L, rope.originalContext());
+            }
             
         } catch (Throwable t) {
             throw new RuntimeException("Failed to apply model config to context params", t);
