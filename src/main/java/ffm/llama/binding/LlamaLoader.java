@@ -71,6 +71,7 @@ public final class LlamaLoader {
     private static Path loadLibrary() {
         String path = System.getenv("LLAMA_LIB_PATH");
         if (path != null) {
+            if (NativeLibrary.platform().startsWith("windows")) loadDependencies(directoryOf(Path.of(path)));
             System.load(path);
             return directoryOf(Path.of(path));
         }
@@ -107,6 +108,34 @@ public final class LlamaLoader {
             if (Files.exists(library)) return directoryOf(library);
         }
         return null;
+    }
+    
+    /**
+     * Loads the libraries that llama.dll needs, because Windows does not look for them next to it.
+     * Failures are ignored here: Windows may find a library elsewhere, and if not, loading llama.dll fails.
+     */
+    private static void loadDependencies(Path directory) {
+        tryLoad(directory.resolve("libomp.dll"));
+        tryLoad(directory.resolve("ggml-base.dll"));
+        if (tryLoad(directory.resolve("ggml.dll"))) return;
+        
+        // In a build without separate backends, ggml.dll needs them too
+        try (var backends = Files.newDirectoryStream(directory, "ggml-*.dll")) {
+            for (Path backend : backends) tryLoad(backend);
+        } catch (IOException ignored) {
+            return;
+        }
+        tryLoad(directory.resolve("ggml.dll"));
+    }
+    
+    private static boolean tryLoad(Path library) {
+        if (!Files.exists(library)) return false;
+        try {
+            System.load(library.toString());
+            return true;
+        } catch (UnsatisfiedLinkError e) {
+            return false;
+        }
     }
     
     /** @return the directory of the loaded library, or null if it is not known */

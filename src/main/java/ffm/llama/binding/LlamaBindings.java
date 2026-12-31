@@ -8,6 +8,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.invoke.VarHandle;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -960,6 +961,13 @@ public class LlamaBindings {
         return lookup.find(function).isPresent();
     }
     
+    /**
+     * Whether a parameter struct of the loaded library has a field
+     */
+    public static boolean hasField(StructLayout struct, String name) {
+        return struct.memberLayouts().stream().anyMatch(member -> member.name().equals(Optional.of(name)));
+    }
+    
     private static VarHandle modelField(String name, ValueLayout type) {
         return field(MODEL_PARAMS_LAYOUT, name, type);
     }
@@ -1023,6 +1031,9 @@ public class LlamaBindings {
         }
     }
     
+    /** The highest ggml type id that LlamaFFM uses (F8_E4M3) */
+    private static final int LAST_KNOWN_TYPE = 43;
+    
     /**
      * Get the loaded library's name for a ggml tensor type
      *
@@ -1031,6 +1042,13 @@ public class LlamaBindings {
     public static String typeName(int typeId) {
         if (ggml_type_name == null) return null;
         try {
+            // ggml_type_name does not check the id. Builds before b12000 end at 42, and are the ones without a name
+            // for LLAMA_FTYPE_MOSTLY_F8_E4M3 (42), which came together with type 43
+            if (typeId < 0 || typeId > LAST_KNOWN_TYPE) return "none";
+            if (typeId == LAST_KNOWN_TYPE) {
+                String name = NativeMemoryUtils.readCString((MemorySegment) llama_ftype_name.invoke(42));
+                if (!name.toLowerCase(Locale.ROOT).contains("f8")) return "none";
+            }
             MemorySegment name = (MemorySegment) ggml_type_name.invoke(typeId);
             return name.address() == 0L ? "none" : NativeMemoryUtils.readCString(name);
         } catch (Throwable t) {

@@ -131,7 +131,10 @@ public class LlamaModel implements AutoCloseable {
             
             // Set load mode: mmap (memory-mapped file I/O for SSD offloading) and mlock (prevent swapping)
             LlamaBindings.MODEL_LOAD_MODE.set(modelParams, 0L, loadMode.getValue());
-            if (config.getLazyMode() != LazyMode.AUTO) {
+            // Builds without lazy mode always read everything while loading, which is what OFF asks for
+            boolean alreadyOff = config.getLazyMode() == LazyMode.OFF
+                    && !LlamaBindings.hasField(LlamaBindings.MODEL_PARAMS_LAYOUT, "lazy_mode");
+            if (config.getLazyMode() != LazyMode.AUTO && !alreadyOff) {
                 LlamaBindings.MODEL_LAZY_MODE.set(modelParams, 0L, config.getLazyMode().getValue());
             }
             LlamaBindings.MODEL_CHECK_TENSORS.set(modelParams, 0L, (byte) (config.isCheckTensors() ? 1 : 0));
