@@ -1,5 +1,6 @@
 package ffm.llama.binding;
 
+import ffm.llama.config.LoadProgress;
 import ffm.llama.utils.NativeMemoryUtils;
 
 import java.lang.foreign.*;
@@ -107,6 +108,17 @@ public class LlamaBindings {
             ValueLayout.ADDRESS.withName("ctx_other")                       // Source/target/parent context
     ).withByteAlignment(8).withName("llama_context_params");
     /**
+     * Layout for llama_model_kv_override. The value is a union, which starts at {@link #KV_OVERRIDE_VALUE_OFFSET}
+     */
+    public static final StructLayout KV_OVERRIDE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("tag"),                           // 0=INT, 1=FLOAT, 2=BOOL, 3=STR
+            MemoryLayout.sequenceLayout(128, ValueLayout.JAVA_BYTE).withName("key"),
+            MemoryLayout.paddingLayout(4),                          // 4 bytes (Alignment)
+            MemoryLayout.sequenceLayout(16, ValueLayout.JAVA_LONG).withName("value")
+    ).withByteAlignment(8).withName("llama_model_kv_override");
+    public static final long KV_OVERRIDE_KEY_OFFSET = 4;
+    public static final long KV_OVERRIDE_VALUE_OFFSET = 136;
+    /**
      * Layout for llama_batch
      * Used for efficient batch processing during prefill and decode
      */
@@ -166,6 +178,12 @@ public class LlamaBindings {
     // Model
     public static final VarHandle MODEL_N_GPU_LAYERS = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("n_gpu_layers"));
     public static final VarHandle MODEL_LOAD_MODE = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("load_mode"));
+    public static final VarHandle MODEL_LAZY_MODE = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("lazy_mode"));
+    public static final VarHandle MODEL_PROGRESS_CALLBACK = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("progress_callback"));
+    public static final VarHandle MODEL_KV_OVERRIDES = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("kv_overrides"));
+    public static final VarHandle MODEL_CHECK_TENSORS = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("check_tensors"));
+    public static final VarHandle MODEL_USE_EXTRA_BUFTS = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("use_extra_bufts"));
+    public static final VarHandle MODEL_NO_HOST = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("no_host"));
     public static final VarHandle MODEL_TENSOR_BUFT_OVERRIDES = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("tensor_buft_overrides"));
     public static final VarHandle TENSOR_BUFT_OVERRIDE_PATTERN = TENSOR_BUFT_OVERRIDE_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("pattern"));
     public static final VarHandle TENSOR_BUFT_OVERRIDE_BUFT = TENSOR_BUFT_OVERRIDE_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("buft"));
@@ -191,6 +209,22 @@ public class LlamaBindings {
     public static final VarHandle CONTEXT_V_CACHE_TYPE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("type_v"));
     public static final VarHandle CONTEXT_MOE_CACHE_SIZE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("moe_cache_size"));
     public static final VarHandle CONTEXT_MOE_CACHE_CPU_SHARE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("moe_cache_cpu_share"));
+    public static final VarHandle CONTEXT_N_SEQ_MAX = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("n_seq_max"));
+    public static final VarHandle CONTEXT_ROPE_SCALING_TYPE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("rope_scaling_type"));
+    public static final VarHandle CONTEXT_ROPE_FREQ_BASE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("rope_freq_base"));
+    public static final VarHandle CONTEXT_ROPE_FREQ_SCALE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("rope_freq_scale"));
+    public static final VarHandle CONTEXT_YARN_EXT_FACTOR = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("yarn_ext_factor"));
+    public static final VarHandle CONTEXT_YARN_ATTN_FACTOR = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("yarn_attn_factor"));
+    public static final VarHandle CONTEXT_YARN_BETA_FAST = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("yarn_beta_fast"));
+    public static final VarHandle CONTEXT_YARN_BETA_SLOW = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("yarn_beta_slow"));
+    public static final VarHandle CONTEXT_YARN_ORIG_CTX = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("yarn_orig_ctx"));
+    public static final VarHandle CONTEXT_POOLING_TYPE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("pooling_type"));
+    public static final VarHandle CONTEXT_ATTENTION_TYPE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("attention_type"));
+    public static final VarHandle CONTEXT_TYPE_ACT = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("type_act"));
+    public static final VarHandle CONTEXT_KV_OFFLOAD_DIR = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("kv_offload_dir"));
+    public static final VarHandle CONTEXT_SWA_FULL = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("swa_full"));
+    public static final VarHandle CONTEXT_KV_UNIFIED = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("kv_unified"));
+    public static final VarHandle CONTEXT_OP_OFFLOAD = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("op_offload"));
     // Batch
     public static final VarHandle BATCH_N_TOKENS = BATCH_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("n_tokens"));
     public static final VarHandle BATCH_TOKEN = BATCH_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("token"));
@@ -1133,6 +1167,30 @@ public class LlamaBindings {
             return (MemorySegment) linker.downcallHandle(address, FunctionDescriptor.of(ValueLayout.ADDRESS)).invoke();
         } catch (Throwable t) {
             throw new RuntimeException("Failed to get the CPU buffer type", t);
+        }
+    }
+    
+    /**
+     * Create a native callback for loading progress, which lives as long as the arena
+     */
+    public static MemorySegment progressCallback(LoadProgress progress, Arena arena) {
+        try {
+            MethodHandle target = MethodHandles.lookup().findStatic(LlamaBindings.class, "onProgress",
+                    MethodType.methodType(boolean.class, LoadProgress.class, float.class, MemorySegment.class));
+            return linker.upcallStub(target.bindTo(progress),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.JAVA_FLOAT, ValueLayout.ADDRESS), arena);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+    
+    private static boolean onProgress(LoadProgress progress, float value, MemorySegment userData) {
+        // An exception that leaves an upcall terminates the JVM
+        try {
+            return progress.update(value);
+        } catch (Throwable t) {
+            System.err.println("[WARN] Loading stopped, because the progress callback failed: " + t);
+            return false;
         }
     }
     
