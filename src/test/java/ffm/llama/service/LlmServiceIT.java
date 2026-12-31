@@ -113,6 +113,17 @@ class LlmServiceIT extends IntegrationTestBase {
         }
         
         @Test
+        @DisplayName("Should generate with an FP8 cache without flash attention")
+        void shouldGenerateWithFp8Cache() {
+            ModelConfig config = config().cacheType(KVCacheType.F8_E4M3).build();
+            try (LlmService service = new LlmService()) {
+                service.loadModel(modelPath, config, 1);
+                String name = service.getLoadedModelNames().iterator().next();
+                assertFalse(service.generate(name, List.of(new ChatMessage(MessageRole.USER, "Hello"))).isEmpty());
+            }
+        }
+        
+        @Test
         @DisplayName("Should close from a thread other than the one that loaded the model")
         void shouldCloseFromAnotherThread() throws Exception {
             LlmService service = new LlmService();
