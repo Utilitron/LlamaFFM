@@ -2,6 +2,8 @@ package ffm.llama.context.state;
 
 import ffm.llama.config.ModelConfig;
 
+import java.util.Objects;
+
 /**
  * Represents a cached context state (KV cache snapshot) stored in RAM.
  * Created when a model is evicted and used to restore state if the model is reloaded.
@@ -42,6 +44,15 @@ public record CachedContextState(
         }
         
         if (this.config.getCacheTypeV() != config.getCacheTypeV()) {
+            return false;
+        }
+        
+        // These change what the cache holds or how it is laid out
+        if (this.config.getMaxSequences() != config.getMaxSequences()
+                || this.config.isUnifiedKvCache() != config.isUnifiedKvCache()
+                || this.config.isFullSlidingWindowCache() != config.isFullSlidingWindowCache()
+                || !Objects.equals(this.config.getRopeScaling(), config.getRopeScaling())
+                || !this.config.getMetadataOverrides().equals(config.getMetadataOverrides())) {
             return false;
         }
         
