@@ -1,0 +1,116 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Make the test model
+        run: |
+          pip install gguf==0.19.0 numpy
+          build=$(jq .build native/llama-cpp.json)
+          curl -sSfL -o vocab.gguf "https://raw.githubusercontent.com/ggml-org/llama.cpp/b$build/models/ggml-vocab-qwen2.gguf"
+          python3 .github/make-test-model.py vocab.gguf test-model.gguf
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-model
+          path: test-model.gguf
+          retention-days: 1
+
+  test:
+    needs: model
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64, os: ubuntu-22.04, java: 22 }
+          - { platform: linux-x64, os: ubuntu-24.04, java: 25 }
+          - { platform: linux-arm64, os: ubuntu-24.04-arm, java: 25 }
+          - { platform: macos-arm64, os: macos-15, java: 25 }
+          - { platform: windows-x64, os: windows-2025, java: 25 }
+          - { platform: windows-arm64, os: windows-11-arm, java: 25, jdk: microsoft } # Temurin has no Java 25 for it
+    name: ${{ matrix.platform }}, Java ${{ matrix.java }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: ${{ matrix.jdk || 'temurin' }}
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Download the llama.cpp libraries
+        run: python native/fetch.py --platform ${{ matrix.platform }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-model
+          path: src/test/resources
+      - name: Test, with the libraries from the jar
+        env:
+          LLAMA_TEST_MODEL_RESOURCE: test-model.gguf
+          # Fails the tests that need llama.cpp, instead of skipping them, if it does not load
+          LLAMA_TEST_REQUIRED: 'true'
+        run: mvn -B -ntp verify -Pintegration-tests
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: reports-${{ matrix.platform }}-${{ matrix.java }}
+          path: target/*-reports
+
+  own-build:
+    needs: model
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest release LlamaFFM supports, and the newest it knows without a llama.h
+          - { build: b10400, os: ubuntu-24.04, file: bin-ubuntu-x64.tar.gz, library: libllama.so }
+          - { build: b13876, os: ubuntu-24.04, file: bin-ubuntu-x64.tar.gz, library: libllama.so }
+          - { build: b13876, os: windows-2025, file: bin-win-cpu-x64.zip, library: llama.dll }
+    name: Own build ${{ matrix.build }}, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      - name: Download llama.cpp ${{ matrix.build }}
+        run: |
+          mkdir own-build
+          curl -sSfL -o "llama-${{ matrix.file }}" "https://github.com/ggml-org/llama.cpp/releases/download/${{ matrix.build }}/llama-${{ matrix.build }}-${{ matrix.file }}"
+          case "${{ matrix.file }}" in
+            *.zip) python -m zipfile -e "llama-${{ matrix.file }}" own-build ;;
+            *) tar xzf "llama-${{ matrix.file }}" -C own-build --strip-components=1 ;;
+          esac
+      - uses: actions/download-artifact@v8
+        with:
+          name: test-model
+          path: src/test/resources
+      - name: Test, with the library from LLAMA_LIB_PATH
+        env:
+          LLAMA_LIB_PATH: ${{ github.workspace }}/own-build/${{ matrix.library }}
+          LLAMA_TEST_MODEL_RESOURCE: test-model.gguf
+          LLAMA_TEST_REQUIRED: 'true'
+        run: mvn -B -ntp verify -Pintegration-tests

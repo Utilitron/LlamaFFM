@@ -1,7 +1,9 @@
 package ffm.llama;
 
+import ffm.llama.binding.LlamaLoader;
 import org.junit.jupiter.api.condition.EnabledIf;
 
+import java.net.URI;
 import java.nio.file.Path;
 
 /**
@@ -16,27 +18,18 @@ import java.nio.file.Path;
 public abstract class IntegrationTestBase {
     
     /**
-     * Tries to load the native library using llama.lib.path system property
-     * (set by Maven failsafe plugin) or LLAMA_LIB_PATH environment variable.
+     * Tries to load the native library the way LlamaFFM does: from LLAMA_LIB_PATH,
+     * the libraries that native/fetch.py downloaded, or java.library.path.
      *
      * @return true if the library loaded successfully
      */
     static boolean nativeLibraryAvailable() {
         try {
-            // First check system property (set by Maven)
-            String llamaPath = System.getProperty("llama.lib.path");
-            if (llamaPath == null) {
-                // Fall back to environment variable
-                llamaPath = System.getenv("LLAMA_LIB_PATH");
-            }
-            
-            if (llamaPath != null && !llamaPath.isEmpty()) {
-                System.load(llamaPath);
-            } else {
-                System.loadLibrary("llama");
-            }
+            LlamaLoader.load();
             return true;
-        } catch (UnsatisfiedLinkError e) {
+        } catch (UnsatisfiedLinkError | IllegalStateException e) {
+            // Set by the test workflow, where a library that does not load is a failure
+            if (Boolean.parseBoolean(System.getenv("LLAMA_TEST_REQUIRED"))) throw e;
             System.err.println("Native library not available: " + e.getMessage());
             return false;
         }
@@ -67,7 +60,7 @@ public abstract class IntegrationTestBase {
         if (url == null) {
             throw new AssertionError("Test resource not found: " + resourceName);
         }
-        return Path.of(url.getPath());
+        return Path.of(URI.create(url.toString()));
     }
     
     /**

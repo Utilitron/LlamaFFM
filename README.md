@@ -107,19 +107,26 @@ The jar includes llama.cpp's own libraries, from build b13741:
 | macOS, Apple silicon | CPU, Metal | CPU |
 
 - Linux needs `libgomp1`, and glibc 2.34 or later on x64 or 2.38 or later on arm64.
-- Intel Macs need their own build of llama.cpp.
+- Intel Macs need [your own build](#using-your-own-build) of llama.cpp.
 - To use the GPU, set `gpuLayers(99)` in `ModelConfig`. If you try one, please [open an issue](https://github.com/Utilitron/LlamaFFM/issues) and say how it went.
 - The libraries are unpacked into your user cache directory. `-Dllamaffm.native.dir=/some/path` changes that.
 
-### Using Another llama.cpp Build
+### Using Your Own Build
 
-For CUDA, ROCm or your own build, set `LLAMA_LIB_PATH` to the library file. It replaces the included one:
+For CUDA, ROCm or a newer llama.cpp, set `LLAMA_LIB_PATH` to the llama library of any build from **b10398** (August 2026) on, whether you compiled it or downloaded it. It replaces the included one:
 
 ```bash
-export LLAMA_LIB_PATH=/path/to/libllama.so
+export LLAMA_LIB_PATH=/path/to/llama.cpp/build/bin/libllama.so
 ```
 
-**Use build b13741** (commit 96585a55b). llama.cpp changes its parameter structs between builds, so LlamaFFM checks the library at startup and refuses one that does not match. You can [download it](https://github.com/ggml-org/llama.cpp/releases/tag/b13741) or [build it yourself](https://github.com/ggml-org/llama.cpp/blob/b13741/docs/build.md) with shared libraries.
+llama.cpp changes its parameter structs between builds, so LlamaFFM finds out which ones your library has:
+
+- It knows the structs of the builds from b10398 to b13876.
+- For any other build, such as a newer one or your own fork, it reads them from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, set `LLAMA_HEADER_PATH` to a copy of `include/llama.h` from the same build.
+
+Own builds were tested on the CPU, with 12 releases on Linux and one on Windows. GPU builds and macOS are not tested yet.
+
+If nothing fits the library, LlamaFFM refuses to start and says why. If your build lacks something, only that setting or function fails, with an `UnsupportedOperationException` that names it. `LlamaBindings.has("llama_...")` tells whether the library has a function.
 
 ---
 

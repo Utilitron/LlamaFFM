@@ -16,7 +16,7 @@ package ffm.llama.model;
  * @param headCount            Attention heads
  * @param kvHeadCount          Key and value heads, fewer than {@code headCount} with grouped-query attention
  * @param slidingWindow        Size of the attention window in tokens, or 0 if the model has none
- * @param slidingWindowLayers  Number of layers that use the window
+ * @param slidingWindowLayers  Number of layers that use the window, or -1 if the llama.cpp build is too old to tell
  * @param mtpLayers            Number of multi-token prediction layers, for speculative decoding
  * @param ropeFrequencyScale   RoPE frequency scaling factor the model was trained with
  */

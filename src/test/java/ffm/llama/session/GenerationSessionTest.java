@@ -9,6 +9,7 @@ import ffm.llama.context.LlamaContext;
 import ffm.llama.model.LlamaModel;
 import ffm.llama.context.state.CachedContextState;
 import ffm.llama.sampling.LlamaSampler;
+import ffm.llama.session.GenerationResult.FinishReason;
 import ffm.llama.session.strategy.ContextStrategy;
 
 import org.junit.jupiter.api.*;
@@ -123,6 +124,22 @@ class GenerationSessionTest {
         }
         
         @Test
+        @DisplayName("Should report the token counts and why generation ended")
+        void shouldReportResult() {
+            when(model.isEndOfGeneration(anyInt())).thenAnswer(call -> call.<Integer>getArgument(0) == 42);
+            when(model.tokenToBytes(anyInt())).thenReturn("A".getBytes());
+            when(decoder.decode(any(LlamaBatch.class))).thenReturn(0);
+            when(sampler.sample(context, -1)).thenReturn(1, 1, 1, 42);
+            GenerationSession session = baseBuilder.build();
+            session.prefill(new int[]{7, 8});
+            
+            assertEquals(new GenerationResult(2, 1, FinishReason.CALLBACK), session.generateWhile(t -> false, 0));
+            assertEquals(new GenerationResult(2, 1, FinishReason.MAX_TOKENS), session.generateWhile(t -> true, 1));
+            assertEquals(new GenerationResult(2, 1, FinishReason.END_OF_GENERATION), session.generateWhile(t -> true, 5));
+            assertEquals(5, session.getCachePosition());
+        }
+        
+        @Test
         @DisplayName("Should refuse to generate before a prefill, after a reset and after a restore")
         void shouldRequirePrefill() {
             when(decoder.decode(any(LlamaBatch.class))).thenReturn(0);
@@ -179,7 +196,7 @@ class GenerationSessionTest {
         @DisplayName("Should stop at the end of the context when the model cannot shift it")
         void shouldStopWhenFullAndNotShiftable() {
             when(kvCache.canShift()).thenReturn(false);
-            assertEquals(252, filledSession().generate(t -> {}, 600));
+            assertEquals(new GenerationResult(4, 252, FinishReason.CONTEXT_FULL), filledSession().generateWhile(t -> true, 600));
             verify(kvCache, never()).discardTokens(anyInt(), anyInt());
         }
         

@@ -11,6 +11,7 @@ import ffm.llama.model.LlamaModel;
 import ffm.llama.context.state.CachedContextState;
 import ffm.llama.context.state.ContextStateManager;
 import ffm.llama.sampling.LlamaSampler;
+import ffm.llama.session.GenerationResult;
 import ffm.llama.session.GenerationSession;
 import ffm.llama.session.strategy.ContextStrategy;
 import ffm.llama.utils.LlmToolGrammar;
@@ -30,6 +31,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /**
@@ -382,6 +384,30 @@ public class LlmService implements AutoCloseable {
             LlamaSampler.SamplerConfig samplerConfig,
             Consumer<String> callback
     ) {
+        generateStreaming(modelName, conversation, samplerConfig, 0, text -> {
+            callback.accept(text);
+            return true;
+        });
+    }
+    
+    /**
+     * Generate text with a streaming callback that can end the reply, and a token limit
+     *
+     * @param modelName     Model identifier
+     * @param conversation  The structured chat history (System, User, Assistant roles)
+     * @param samplerConfig Sampling strategy
+     * @param maxTokens     Maximum tokens to generate (0 = unlimited, until the model ends its reply)
+     * @param callback      Function called with each generated token. Returns false to stop after this token.
+     * @return The token counts and the reason the reply ended
+     */
+    public GenerationResult generateStreaming(
+            String modelName,
+            List<? extends LlmMessage> conversation,
+            LlamaSampler.SamplerConfig samplerConfig,
+            int maxTokens,
+            Predicate<String> callback
+    ) {
+        if (maxTokens < 0) throw new IllegalArgumentException("Maximum tokens must not be negative");
         serviceLock.readLock().lock();
         try {
             ModelContextPool pool = loadedModels.get(modelName);
@@ -391,7 +417,7 @@ public class LlmService implements AutoCloseable {
             LlamaContext ctx = null;
             try {
                 ctx = pool.borrowContext(contextBorrowTimeoutMs);
-                performGeneration(pool.model, ctx, pool.modelConfig, conversation, samplerConfig, callback);
+                return performGeneration(pool.model, ctx, pool.modelConfig, conversation, samplerConfig, maxTokens, callback);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new RuntimeException("Interrupted while waiting for context", e);
@@ -403,13 +429,14 @@ public class LlmService implements AutoCloseable {
         }
     }
 
-    private void performGeneration(
+    private GenerationResult performGeneration(
             LlamaModel model,
             LlamaContext ctx,
             ModelConfig config,
             List<? extends LlmMessage> conversation,
             LlamaSampler.SamplerConfig samplerConfig,
-            Consumer<String> callback
+            int maxTokens,
+            Predicate<String> callback
     ) {
         String formattedPrompt = applyChatTemplate(
                 model.getChatTemplate(), conversation, true, model.controlTokenGuard()::protect);
@@ -437,11 +464,31 @@ public class LlmService implements AutoCloseable {
             
             session.reset();            // clear KV cache for fresh generation
             session.prefill(promptTokens);
-            session.generate(callback, 0);   // 0 = unlimited, until EOS
+            GenerationResult result = session.generateWhile(callback, maxTokens);
             
             if (verbose) System.out.println(session.getMetrics().summary());
+            return result;
         } catch (Exception e) {
             throw new RuntimeException("Generation failed for model: " + model.getPath(), e);
+        }
+    }
+    
+    /**
+     * Count the tokens of a text, as {@link #embed} does
+     *
+     * @param modelName Model identifier
+     * @param text      Text to count
+     * @return Number of tokens, with the ones the model adds at the start and end
+     */
+    public int countTokens(String modelName, String text) {
+        serviceLock.readLock().lock();
+        try {
+            ModelContextPool pool = loadedModels.get(modelName);
+            if (pool == null)
+                throw new IllegalArgumentException("Model not loaded: " + modelName);
+            return pool.model.tokenize(text, true, false).length;
+        } finally {
+            serviceLock.readLock().unlock();
         }
     }
     
