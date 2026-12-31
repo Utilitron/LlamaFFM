@@ -23,8 +23,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.FutureTask;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -116,10 +118,11 @@ class LlmServiceIT extends IntegrationTestBase {
         @DisplayName("Should generate with an FP8 cache without flash attention")
         void shouldGenerateWithFp8Cache() {
             ModelConfig config = config().cacheType(KVCacheType.F8_E4M3).build();
-            try (LlmService service = new LlmService()) {
-                service.loadModel(modelPath, config, 1);
-                String name = service.getLoadedModelNames().iterator().next();
-                assertFalse(service.generate(name, List.of(new ChatMessage(MessageRole.USER, "Hello"))).isEmpty());
+            try (LlamaModel model = new LlamaModel(modelPath, config);
+                 LlamaContext context = new LlamaContext(model);
+                 GenerationSession session = GenerationSession.builder().model(model).context(context).build()) {
+                session.prefill(model.tokenize("Hello", true, true));
+                assertFalse(session.generateToString(20).isEmpty());
             }
         }
         
@@ -211,8 +214,12 @@ class LlmServiceIT extends IntegrationTestBase {
             ModelConfig config = config().contextSize(256).build();
             try (LlamaModel model = new LlamaModel(modelPath, config);
                  LlamaContext context = new LlamaContext(model)) {
+                // A real model would otherwise end its answer before the context is full
+                Map<Integer, Float> neverEnd = IntStream.range(0, model.getVocabSize()).filter(model::isEndOfGeneration)
+                        .boxed().collect(Collectors.toMap(token -> token, token -> Float.NEGATIVE_INFINITY));
+                LlamaSampler.SamplerConfig sampler = LlamaSampler.SamplerConfig.builder().logitBias(neverEnd).build();
                 for (int promptLength : new int[]{10, 150, 250, 256}) {
-                    try (GenerationSession session = GenerationSession.builder().model(model).context(context).build()) {
+                    try (GenerationSession session = GenerationSession.builder().model(model).context(context).sampler(sampler).build()) {
                         session.reset();
                         session.prefill(Arrays.copyOf(model.tokenize("hello ".repeat(300), true, true), promptLength));
                         assertEquals(300, session.generate(text -> {}, 300));
