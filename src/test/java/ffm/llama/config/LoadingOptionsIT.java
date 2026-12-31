@@ -10,7 +10,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 
+import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -39,6 +41,16 @@ class LoadingOptionsIT extends IntegrationTestBase {
         }
     }
     
+    /** The scores of every token after the prompt. They show a change that is too small to alter the text. */
+    private float[] nextTokenScores(ModelConfig config) {
+        try (LlamaModel model = new LlamaModel(path, config);
+             LlamaContext context = new LlamaContext(model);
+             GenerationSession session = GenerationSession.builder().model(model).context(context).build()) {
+            session.prefill(model.tokenize(PROMPT, true, false));
+            return context.decoder().getLogitsIth(-1).reinterpret(4L * model.getVocabSize()).toArray(ValueLayout.JAVA_FLOAT);
+        }
+    }
+    
     @Test
     @DisplayName("Settings for speed and memory should not change the output")
     void shouldKeepOutput() {
@@ -55,10 +67,10 @@ class LoadingOptionsIT extends IntegrationTestBase {
     @Test
     @DisplayName("RoPE scaling should reach the model")
     void shouldScaleRope() {
-        String expected = generate(config().build());
-        assertNotEquals(expected, generate(config().ropeScaling(RopeScaling.linear(8)).build()));
-        assertNotEquals(expected, generate(config().ropeScaling(RopeScaling.yarn(8)).build()));
-        assertEquals(expected, generate(config().ropeScaling(RopeScaling.linear(1)).build()));
+        float[] expected = nextTokenScores(config().build());
+        assertFalse(Arrays.equals(expected, nextTokenScores(config().ropeScaling(RopeScaling.linear(8)).build())));
+        assertFalse(Arrays.equals(expected, nextTokenScores(config().ropeScaling(RopeScaling.yarn(8)).build())));
+        assertArrayEquals(expected, nextTokenScores(config().ropeScaling(RopeScaling.linear(1)).build()));
     }
     
     @Test
