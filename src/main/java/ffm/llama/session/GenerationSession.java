@@ -11,6 +11,7 @@ import ffm.llama.context.state.CachedContextState;
 import ffm.llama.context.state.ContextStateManager;
 import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.service.LlmService;
+import ffm.llama.session.GenerationResult.FinishReason;
 import ffm.llama.session.metrics.SessionMetrics;
 import ffm.llama.session.strategy.ContextStrategy;
 import ffm.llama.utils.Utf8StreamDecoder;
@@ -18,6 +19,7 @@ import ffm.llama.utils.Utf8StreamDecoder;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * High-level orchestration for LLM generation.
@@ -142,6 +144,22 @@ public class GenerationSession implements AutoCloseable {
      * @throws IllegalStateException if nothing was prefilled since the session started, was reset or was restored
      */
     public int generate(Consumer<String> callback, int maxTokens) {
+        return generateWhile(text -> {
+            callback.accept(text);
+            return true;
+        }, maxTokens).generatedTokens();
+    }
+    
+    /**
+     * Like {@link #generate}, but the callback can end generation, and the result says why it ended.
+     *
+     * @param callback  Called for each generated token like in {@link #generate}. Returns false to stop after this token.
+     * @param maxTokens Maximum tokens to generate (0 = unlimited, until EOS)
+     * @return The token counts and the reason generation ended. The prompt tokens are all tokens prefilled since
+     *         the session started or was reset.
+     * @throws IllegalStateException if nothing was prefilled since the session started, was reset or was restored
+     */
+    public GenerationResult generateWhile(Predicate<String> callback, int maxTokens) {
         ensureNotClosed();
         // llama.cpp aborts the process when there is no decoded token to sample after
         if (!readyToSample) {
@@ -150,6 +168,7 @@ public class GenerationSession implements AutoCloseable {
         
         long startNanos = System.nanoTime();
         int generated = 0;
+        FinishReason finishReason = FinishReason.MAX_TOKENS;
         Utf8StreamDecoder decoder = new Utf8StreamDecoder();
         
         try {
@@ -157,6 +176,7 @@ public class GenerationSession implements AutoCloseable {
                 // Check if context management is needed
                 if (contextStrategy.needsManagement(cachePosition, context) && !handleContextManagement()) {
                     if (config.verbose()) System.out.println("[Session] Context full, and this model cannot discard old tokens");
+                    finishReason = FinishReason.CONTEXT_FULL;
                     break;
                 }
                 
@@ -168,11 +188,12 @@ public class GenerationSession implements AutoCloseable {
                     if (config.verbose()) {
                         System.out.printf("[Session] EOS token %d at position %d%n", nextToken, cachePosition);
                     }
+                    finishReason = FinishReason.END_OF_GENERATION;
                     break;
                 }
                 
                 // Convert token to text and invoke callback
-                callback.accept(decoder.decode(model.tokenToBytes(nextToken)));
+                boolean proceed = callback.test(decoder.decode(model.tokenToBytes(nextToken)));
                 
                 // Decode token and update KV cache
                 try (LlamaBatch batch = batchFactory.createDecodeBatch(nextToken, cachePosition)) {
@@ -184,11 +205,16 @@ public class GenerationSession implements AutoCloseable {
                 
                 cachePosition++;
                 generated++;
+                
+                if (!proceed) {
+                    finishReason = FinishReason.CALLBACK;
+                    break;
+                }
             }
             
             // Generation can end in the middle of a character
             String rest = decoder.finish();
-            if (!rest.isEmpty()) callback.accept(rest);
+            if (!rest.isEmpty() && finishReason != FinishReason.CALLBACK) callback.test(rest);
             
             long elapsedNanos = System.nanoTime() - startNanos;
             metrics.recordGeneration(generated, elapsedNanos);
@@ -198,7 +224,7 @@ public class GenerationSession implements AutoCloseable {
                 System.out.printf("[Session] Generated %d tokens in %.2fms (%.1f tok/s)%n", generated, elapsedNanos / 1_000_000.0, tokensPerSec);
             }
             
-            return generated;
+            return new GenerationResult(metrics.getPrefillTokens(), generated, finishReason);
             
         } catch (Exception e) {
             throw new InferenceException("Generation failed after " + generated + " tokens", e);
