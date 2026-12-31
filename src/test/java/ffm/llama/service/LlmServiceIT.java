@@ -10,6 +10,7 @@ import ffm.llama.context.LlamaContext;
 import ffm.llama.enums.KVCacheType;
 import ffm.llama.model.LlamaModel;
 import ffm.llama.sampling.LlamaSampler;
+import ffm.llama.session.GenerationResult;
 import ffm.llama.session.GenerationSession;
 import ffm.llama.utils.TemplateDetector;
 import org.junit.jupiter.api.DisplayName;
@@ -120,6 +121,25 @@ class LlmServiceIT extends IntegrationTestBase {
                 service.loadModel(modelPath, config, 1);
                 String name = service.getLoadedModelNames().iterator().next();
                 assertFalse(service.generate(name, List.of(new ChatMessage(MessageRole.USER, "Hello"))).isEmpty());
+            }
+        }
+        
+        @Test
+        @DisplayName("Should report token counts and stop at the limit or when the callback says so")
+        void shouldReportResult() {
+            try (LlmService service = new LlmService()) {
+                String name = service.loadModel(modelPath, config().build(), 1);
+                List<ChatMessage> chat = List.of(new ChatMessage(MessageRole.USER, "Hello"));
+                var greedy = LlamaSampler.SamplerConfig.greedy();
+                
+                GenerationResult limited = service.generateStreaming(name, chat, greedy, 2, text -> true);
+                assertEquals(2, limited.generatedTokens());
+                assertEquals(GenerationResult.FinishReason.MAX_TOKENS, limited.finishReason());
+                assertTrue(limited.promptTokens() >= service.countTokens(name, "Hello"));
+                
+                GenerationResult stopped = service.generateStreaming(name, chat, greedy, 0, text -> false);
+                assertEquals(1, stopped.generatedTokens());
+                assertEquals(GenerationResult.FinishReason.CALLBACK, stopped.finishReason());
             }
         }
         
