@@ -105,6 +105,9 @@ public class GenerationSession implements AutoCloseable {
                 processed += chunkSize;
             }
             
+            // The repetition penalties cover the prompt too
+            sampler.acceptPrompt(tokens);
+            
             // Update session state
             cachedTokens = appendTokens(cachedTokens, tokens);
             cachePosition += processed;
@@ -221,6 +224,7 @@ public class GenerationSession implements AutoCloseable {
     public void reset() {
         ensureNotClosed();
         context.kvCache().clearKvCache();
+        sampler.resetHistory();
         cachedTokens = new int[0];
         cachePosition = 0;
         promptTokens = 0;

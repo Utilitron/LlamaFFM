@@ -174,6 +174,28 @@ LlamaSampler.SamplerConfig custom = LlamaSampler.SamplerConfig.builder()
     .build();
 ```
 
+**Other samplers** are off until you set them on the builder:
+
+| Setting | Effect |
+|---------|--------|
+| `penalties` | Repetition, frequency and presence penalties. They count the prompt too |
+| `dry` | Penalizes continuing a sequence that already appeared |
+| `xtc` | Sometimes removes the most likely tokens, for more varied text |
+| `typicalP`, `topNSigma` | More ways to drop unlikely tokens |
+| `dynamicTemperature` | Lowers or raises the temperature with the model's certainty |
+| `mirostat`, `adaptiveP` | Pick the token in place of random sampling |
+| `logitBias` | Makes chosen token IDs more or less likely, or bans them |
+| `infill` | For fill-in-the-middle prompts |
+
+```java
+LlamaSampler.SamplerConfig lessRepetitive = LlamaSampler.SamplerConfig.builder()
+    .penalties(LlamaSampler.Penalties.repeat(1.1f))
+    .dry(LlamaSampler.Dry.of(0.8f))
+    .build();
+```
+
+A grammar can also start partway through the output, for example at a tool call: `LlamaGrammar.startingAt(gbnf, "<tool_call>")`.
+
 ---
 
 ## Spring AI
