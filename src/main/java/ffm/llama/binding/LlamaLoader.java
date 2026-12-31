@@ -109,6 +109,9 @@ public final class LlamaLoader {
         return null;
     }
     
+    /** @return the directory of the loaded library, or null if it is not known */
+    static Path directory() { return directory; }
+    
     private static Path directoryOf(Path library) {
         try {
             return library.toRealPath().getParent();
