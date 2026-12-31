@@ -10,7 +10,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 
+import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -39,6 +41,16 @@ class LoadingOptionsIT extends IntegrationTestBase {
         }
     }
     
+    /** The scores of every token after the prompt. They show a change that is too small to alter the text. */
+    private float[] nextTokenScores(ModelConfig config) {
+        try (LlamaModel model = new LlamaModel(path, config);
+             LlamaContext context = new LlamaContext(model);
+             GenerationSession session = GenerationSession.builder().model(model).context(context).build()) {
+            session.prefill(model.tokenize(PROMPT, true, false));
+            return context.decoder().getLogitsIth(-1).reinterpret(4L * model.getVocabSize()).toArray(ValueLayout.JAVA_FLOAT);
+        }
+    }
+    
     @Test
     @DisplayName("Settings for speed and memory should not change the output")
     void shouldKeepOutput() {
@@ -55,10 +67,10 @@ class LoadingOptionsIT extends IntegrationTestBase {
     @Test
     @DisplayName("RoPE scaling should reach the model")
     void shouldScaleRope() {
-        String expected = generate(config().build());
-        assertNotEquals(expected, generate(config().ropeScaling(RopeScaling.linear(8)).build()));
-        assertNotEquals(expected, generate(config().ropeScaling(RopeScaling.yarn(8)).build()));
-        assertEquals(expected, generate(config().ropeScaling(RopeScaling.linear(1)).build()));
+        float[] expected = nextTokenScores(config().build());
+        assertFalse(Arrays.equals(expected, nextTokenScores(config().ropeScaling(RopeScaling.linear(8)).build())));
+        assertFalse(Arrays.equals(expected, nextTokenScores(config().ropeScaling(RopeScaling.yarn(8)).build())));
+        assertArrayEquals(expected, nextTokenScores(config().ropeScaling(RopeScaling.linear(1)).build()));
     }
     
     @Test
@@ -76,16 +88,20 @@ class LoadingOptionsIT extends IntegrationTestBase {
     @Test
     @DisplayName("Should override settings of every type in the model file")
     void shouldOverrideMetadata() {
+        String architecture;
+        try (LlamaModel model = new LlamaModel(path, config().build())) {
+            architecture = model.getArchitecture().name();
+        }
         ModelConfig config = config().metadataOverrides(Map.of(
-                "llama.context_length", 1234,
-                "llama.attention.layer_norm_rms_epsilon", 0.5f,
+                architecture + ".context_length", 1234,
+                architecture + ".attention.layer_norm_rms_epsilon", 0.5f,
                 "tokenizer.ggml.add_bos_token", true,
                 "tokenizer.ggml.pre", "default")).build();
         try (LlamaModel model = new LlamaModel(path, config)) {
             assertEquals(1234, model.getTrainContextSize());
         }
         assertNotEquals(generate(config().build()), generate(config().metadataOverrides(
-                Map.of("llama.attention.layer_norm_rms_epsilon", 0.5f)).build()));
+                Map.of(architecture + ".attention.layer_norm_rms_epsilon", 0.5f)).build()));
     }
     
     @Test

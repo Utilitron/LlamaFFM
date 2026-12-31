@@ -174,7 +174,7 @@ String model = llm.loadModel("/path/to/model.gguf", config);
 | `moeCacheMiB` | **1.1.0** · GPU cache for the experts in RAM, in MiB per context (experimental) | 0 (off) |
 | `moeCacheCpuShare` | **1.1.0** · Share of the cache misses computed on the CPU, 0 to 1 (experimental) | 0 |
 
-In 1.1.0 the builder has more settings, off or at llama.cpp's defaults unless you change them:
+**1.1.0** · The builder has more settings, off or at llama.cpp's defaults unless you change them:
 
 | Purpose | Settings |
 |---------|----------|
