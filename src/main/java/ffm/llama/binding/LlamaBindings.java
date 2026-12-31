@@ -349,6 +349,8 @@ public class LlamaBindings {
             // Install logger after native library is available
             installLogCallback();
             
+            LlamaLoader.loadBackends();
+            
         } catch (Throwable t) {
             throw new RuntimeException("Failed to initialize native llama bindings", t);
         }
