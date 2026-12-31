@@ -1,15 +1,27 @@
 package ffm.llama.enums;
 
 /**
- * KV Cache Types
+ * KV cache types supported by the validated llama.cpp build.
+ * <p>
+ * The native ids are {@code ggml_type} values and must match that build's {@code ggml.h}.
  */
 public enum KVCacheType {
+    F32("f32", 0, 32, 0.5),           // Full precision, twice the size of F16
     F16("f16", 1, 16, 1.0),           // Standard FP16 (baseline)
-    Q8_0("q8_0", 8, 8, 2.0),          // Standard 8-bit integer
-    Q4_0("q4_0", 2, 4, 4.0),          // Standard 4-bit
-    TQ3_0("tq3_0", 42, 3.25, 4.9),    // TurboQuant Stage 1 (~3.25 bits)
-    TBQX3("tbqx3", 43, 3.5, 4.7),      // Polar Derotate + Residual
-    TBQP3("tbqp3", 44, 3.0, 5.2);      // TurboQuant + QJL (optimal)
+    BF16("bf16", 30, 16, 1.0),        // F32 range at F16 size, with less precision
+    /**
+     * 8-bit floating point (FP8). Unlike the quantized types, it does not need flash attention
+     * when used for values. llama.cpp rejects it for some architectures, such as DeepSeek V3.2.
+     */
+    F8_E4M3("f8_e4m3", 43, 8, 2.0),
+    
+    // Quantized types. The bits per weight include the scale stored with each block of 32 values
+    Q8_0("q8_0", 8, 8.5, 1.88),
+    Q5_1("q5_1", 7, 6, 2.67),
+    Q5_0("q5_0", 6, 5.5, 2.91),
+    Q4_1("q4_1", 3, 5, 3.2),
+    Q4_0("q4_0", 2, 4.5, 3.56),
+    IQ4_NL("iq4_nl", 20, 4.5, 3.56);
     
     private final String llamaCppName;
     private final int nativeId;

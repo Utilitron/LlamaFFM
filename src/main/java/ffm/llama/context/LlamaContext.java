@@ -152,8 +152,7 @@ public class LlamaContext implements AutoCloseable {
     }
     
     /**
-     * Reject cache types the loaded library does not have. The TurboQuant ids are not part of
-     * upstream llama.cpp, which has since assigned some of them to unrelated types.
+     * Reject cache types whose id means something else in the loaded library, or nothing at all.
      */
     private static void requireSupported(KVCacheType type) {
         String nativeName = LlamaBindings.typeName(type.getNativeId());

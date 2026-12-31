@@ -153,7 +153,7 @@ public class ModelConfig {
     
     /**
      * Optimized for long-context RAG on consumer GPUs
-     * Uses asymmetric TurboQuant: K=q8_0 (preserve positions), V=tq3_0 (aggressive)
+     * Uses asymmetric quantization: K=q8_0 (preserve positions), V=q4_0 (aggressive)
      *
      * @return configuration suitable for 32K context RAG pipelines
      */
@@ -165,7 +165,7 @@ public class ModelConfig {
                 .batchSize(512)
                 .flashAttention(true)
                 .cacheTypeK(KVCacheType.Q8_0)       // Higher precision for keys
-                .cacheTypeV(KVCacheType.TQ3_0)      // TurboQuant for values (5.2x compression)
+                .cacheTypeV(KVCacheType.Q4_0)       // 4-bit values
                 .dynamicAttentionSharpening(true)   // Mitigate quantization noise
                 .attentionSharpeningFactor(0.1)
                 .build();
@@ -173,7 +173,7 @@ public class ModelConfig {
     
     /**
      * Extreme memory‑saving preset for 128K+ contexts.
-     * Uses full TurboQuant pipeline with QJL error correction (~3.0 bits per value).
+     * Uses 4-bit keys and values, the smallest KV cache type available.
      *
      * @return highly compressed configuration for very long contexts
      */
@@ -184,8 +184,8 @@ public class ModelConfig {
                 .contextSize(131072)    // 128K context
                 .batchSize(512)
                 .flashAttention(true)
-                .cacheTypeK(KVCacheType.TBQP3)      // TurboQuant + QJL (~3.0 bpw)
-                .cacheTypeV(KVCacheType.TBQP3)
+                .cacheTypeK(KVCacheType.Q4_0)
+                .cacheTypeV(KVCacheType.Q4_0)
                 .dynamicAttentionSharpening(true)
                 .attentionSharpeningFactor(0.15)    // Higher for extreme compression
                 .build();

@@ -23,9 +23,7 @@ class KVCacheTypeTest {
             assertEquals("f16", KVCacheType.F16.getLlamaCppName());
             assertEquals("q8_0", KVCacheType.Q8_0.getLlamaCppName());
             assertEquals("q4_0", KVCacheType.Q4_0.getLlamaCppName());
-            assertEquals("tq3_0", KVCacheType.TQ3_0.getLlamaCppName());
-            assertEquals("tbqx3", KVCacheType.TBQX3.getLlamaCppName());
-            assertEquals("tbqp3", KVCacheType.TBQP3.getLlamaCppName());
+            assertEquals("f8_e4m3", KVCacheType.F8_E4M3.getLlamaCppName());
         }
         
         @Test
@@ -34,31 +32,28 @@ class KVCacheTypeTest {
             assertEquals(1, KVCacheType.F16.getNativeId());
             assertEquals(8, KVCacheType.Q8_0.getNativeId());
             assertEquals(2, KVCacheType.Q4_0.getNativeId());
-            assertEquals(42, KVCacheType.TQ3_0.getNativeId());
-            assertEquals(43, KVCacheType.TBQX3.getNativeId());
-            assertEquals(44, KVCacheType.TBQP3.getNativeId());
+            assertEquals(43, KVCacheType.F8_E4M3.getNativeId());
         }
         
         @Test
         @DisplayName("Should have correct bitsPerWeight")
         void shouldHaveCorrectBitsPerWeight() {
             assertEquals(16, KVCacheType.F16.getBitsPerWeight(), 0.01);
-            assertEquals(8, KVCacheType.Q8_0.getBitsPerWeight(), 0.01);
-            assertEquals(4, KVCacheType.Q4_0.getBitsPerWeight(), 0.01);
-            assertEquals(3.25, KVCacheType.TQ3_0.getBitsPerWeight(), 0.01);
-            assertEquals(3.5, KVCacheType.TBQX3.getBitsPerWeight(), 0.01);
-            assertEquals(3.0, KVCacheType.TBQP3.getBitsPerWeight(), 0.01);
+            assertEquals(8.5, KVCacheType.Q8_0.getBitsPerWeight(), 0.01);
+            assertEquals(4.5, KVCacheType.Q4_0.getBitsPerWeight(), 0.01);
+            assertEquals(8, KVCacheType.F8_E4M3.getBitsPerWeight(), 0.01);
         }
         
         @Test
         @DisplayName("Should have correct compression ratio")
         void shouldHaveCorrectCompressionRatio() {
             assertEquals(1.0, KVCacheType.F16.getCompressionRatio(), 0.01);
-            assertEquals(2.0, KVCacheType.Q8_0.getCompressionRatio(), 0.01);
-            assertEquals(4.0, KVCacheType.Q4_0.getCompressionRatio(), 0.01);
-            assertEquals(4.9, KVCacheType.TQ3_0.getCompressionRatio(), 0.01);
-            assertEquals(4.7, KVCacheType.TBQX3.getCompressionRatio(), 0.01);
-            assertEquals(5.2, KVCacheType.TBQP3.getCompressionRatio(), 0.01);
+            assertEquals(1.88, KVCacheType.Q8_0.getCompressionRatio(), 0.01);
+            assertEquals(3.56, KVCacheType.Q4_0.getCompressionRatio(), 0.01);
+            assertEquals(2.0, KVCacheType.F8_E4M3.getCompressionRatio(), 0.01);
+            for (KVCacheType type : KVCacheType.values()) {
+                assertEquals(16 / type.getBitsPerWeight(), type.getCompressionRatio(), 0.01, type.name());
+            }
         }
     }
     
@@ -78,7 +73,7 @@ class KVCacheTypeTest {
         void compressedTypesShouldReturnPositiveSavings() {
             assertTrue(KVCacheType.Q8_0.estimateVramSavingsMB(32768, 8) > 0);
             assertTrue(KVCacheType.Q4_0.estimateVramSavingsMB(32768, 8) > 0);
-            assertTrue(KVCacheType.TQ3_0.estimateVramSavingsMB(32768, 8) > 0);
+            assertTrue(KVCacheType.F8_E4M3.estimateVramSavingsMB(32768, 8) > 0);
         }
         
         @Test
@@ -86,9 +81,7 @@ class KVCacheTypeTest {
         void higherCompressionShouldGiveLargerSavings() {
             long savingsQ8 = KVCacheType.Q8_0.estimateVramSavingsMB(32768, 8);
             long savingsQ4 = KVCacheType.Q4_0.estimateVramSavingsMB(32768, 8);
-            long savingsTQ = KVCacheType.TQ3_0.estimateVramSavingsMB(32768, 8);
             assertTrue(savingsQ4 > savingsQ8);
-            assertTrue(savingsTQ > savingsQ4);
         }
         
         @Test
