@@ -1,6 +1,7 @@
 package ffm.llama.context;
 
 import ffm.llama.batch.BatchDecoder;
+import ffm.llama.binding.BackendBindings;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.cache.KvCacheManager;
 import ffm.llama.config.ModelConfig;
@@ -40,6 +41,7 @@ public class LlamaContext implements AutoCloseable {
     private final ContextStateIO contextStateIO;
     private final PerformanceMonitor performanceMonitor;
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private MemorySegment threadPool;
 
     /**
      * Create a new context with default model configuration
@@ -98,6 +100,18 @@ public class LlamaContext implements AutoCloseable {
             this.decoder = new BatchDecoder(ctx);
             this.contextStateIO = new ContextStateIO(ctx);
             this.performanceMonitor = new PerformanceMonitor(ctx);
+            
+            if (this.modelConfig.getThreadPlacement() != null) {
+                try {
+                    int threads = Math.max(this.modelConfig.getCpuThreads(), this.modelConfig.getBatchThreads());
+                    this.threadPool = BackendBindings.newThreadPool(this.modelConfig.getThreadPlacement(), threads);
+                    BackendBindings.llama_attach_threadpool.invoke(ctx, threadPool, threadPool);
+                } catch (Throwable t) {
+                    LlamaBindings.llama_free.invoke(ctx);
+                    if (threadPool != null) BackendBindings.freeThreadPool(threadPool);
+                    throw t;
+                }
+            }
             
         } catch (Throwable t) {
             try { contextArena.close(); } catch (Exception ignored) {}
@@ -210,8 +224,8 @@ public class LlamaContext implements AutoCloseable {
      */
     private static void requireExpertsInRam(ModelConfig config, ModelConfig loadedWith) {
         if (config.getMoeCacheMiB() == 0) return;
-        if (loadedWith.getGpuLayers() == 0 || !(loadedWith.isCpuMoe() || loadedWith.getCpuMoeLayers() > 0)) {
-            throw new IllegalArgumentException("moeCacheMiB needs a model loaded with gpuLayers and with cpuMoe or cpuMoeLayers: "
+        if (loadedWith.getGpuLayers() == 0 || !(loadedWith.isCpuMoe() || loadedWith.getCpuMoeLayers() > 0 || !loadedWith.getTensorPlacement().isEmpty())) {
+            throw new IllegalArgumentException("moeCacheMiB needs a model loaded with gpuLayers and with cpuMoe, cpuMoeLayers or tensorPlacement: "
                     + "the cache holds experts of GPU layers that are kept in RAM");
         }
     }
@@ -287,6 +301,8 @@ public class LlamaContext implements AutoCloseable {
         try {
             // Free the context
             LlamaBindings.llama_free.invoke(ctx);
+            // Only after the context that uses it
+            if (threadPool != null) BackendBindings.freeThreadPool(threadPool);
         } catch (Throwable t) {
             // Log but don't throw - we're in cleanup
             System.err.println("Warning: Failed to free context: " + t.getMessage());
