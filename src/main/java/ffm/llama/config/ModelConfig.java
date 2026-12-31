@@ -89,6 +89,26 @@ public class ModelConfig {
      */
     private final double attentionSharpeningFactor;  // c in α(N) = 1 + c × √(ln N)
     
+    /**
+     * Keep the experts of all Mixture of Experts (MoE) layers in RAM.
+     */
+    private final boolean cpuMoe;
+    
+    /**
+     * Keep the experts of the first N layers in RAM.
+     */
+    private final int cpuMoeLayers;
+    
+    /**
+     * Size in MiB of the GPU cache for experts kept in RAM (0 = disabled).
+     */
+    private final int moeCacheMiB;
+    
+    /**
+     * Share of the MoE cache misses computed on the CPU instead of uploaded to the GPU.
+     */
+    private final float moeCacheCpuShare;
+    
     private ModelConfig(Builder builder) {
         this.gpuLayers = builder.gpuLayers;
         this.offloadKvToGpu = builder.offloadKvToGpu;
@@ -106,6 +126,10 @@ public class ModelConfig {
         this.enableGrammar = builder.enableGrammar;
         this.dynamicAttentionSharpening = builder.dynamicAttentionSharpening;
         this.attentionSharpeningFactor = builder.attentionSharpeningFactor;
+        this.cpuMoe = builder.cpuMoe;
+        this.cpuMoeLayers = builder.cpuMoeLayers;
+        this.moeCacheMiB = builder.moeCacheMiB;
+        this.moeCacheCpuShare = builder.moeCacheCpuShare;
     }
     
     /**
@@ -251,11 +275,28 @@ public class ModelConfig {
         return attentionSharpeningFactor;
     }
     
+    public boolean isCpuMoe() {
+        return cpuMoe;
+    }
+    
+    public int getCpuMoeLayers() {
+        return cpuMoeLayers;
+    }
+    
+    public int getMoeCacheMiB() {
+        return moeCacheMiB;
+    }
+    
+    public float getMoeCacheCpuShare() {
+        return moeCacheCpuShare;
+    }
+    
     @Override
     public String toString() {
         return String.format(
-                "ModelConfig[gpu_layers=%d, kv_gpu=%b, ctx=%d, batch=%d, threads=%d, defrag=%.2f, flash=%b, cacheK=%s, cacheV=%s, grammar=%b, dynAttn=%b]",
-                gpuLayers, offloadKvToGpu, contextSize, batchSize, cpuThreads, defragThreshold, flashAttention, cacheTypeK.name(), cacheTypeV.name(), enableGrammar, dynamicAttentionSharpening
+                "ModelConfig[gpu_layers=%d, kv_gpu=%b, ctx=%d, batch=%d, threads=%d, defrag=%.2f, flash=%b, cacheK=%s, cacheV=%s, grammar=%b, dynAttn=%b, cpuMoe=%b, cpuMoeLayers=%d, moeCacheMiB=%d, moeCacheCpuShare=%.2f]",
+                gpuLayers, offloadKvToGpu, contextSize, batchSize, cpuThreads, defragThreshold, flashAttention, cacheTypeK.name(), cacheTypeV.name(), enableGrammar, dynamicAttentionSharpening,
+                cpuMoe, cpuMoeLayers, moeCacheMiB, moeCacheCpuShare
         );
     }
     
@@ -279,6 +320,10 @@ public class ModelConfig {
         private boolean enableGrammar = false;
         private boolean dynamicAttentionSharpening = false;
         private double attentionSharpeningFactor = 0.1;
+        private boolean cpuMoe = false;
+        private int cpuMoeLayers = 0;
+        private int moeCacheMiB = 0;
+        private float moeCacheCpuShare = 0f;
         
         private Builder() {}
         
@@ -377,6 +422,57 @@ public class ModelConfig {
                 throw new IllegalArgumentException("Sharpening factor must be between 0 and 1.0");
             }
             this.attentionSharpeningFactor = factor;
+            return this;
+        }
+        
+        /**
+         * Keep the experts of all Mixture of Experts (MoE) layers in RAM, while the rest of the
+         * offloaded layers stays on the GPU. Has no effect on models without experts.
+         * Same as {@code --cpu-moe} in llama.cpp.
+         */
+        public Builder cpuMoe(boolean cpuMoe) {
+            this.cpuMoe = cpuMoe;
+            return this;
+        }
+        
+        /**
+         * Keep the experts of the first {@code layers} layers in RAM. {@link #cpuMoe} covers all layers.
+         * Same as {@code --n-cpu-moe} in llama.cpp.
+         */
+        public Builder cpuMoeLayers(int layers) {
+            if (layers < 0) {
+                throw new IllegalArgumentException("Number of CPU MoE layers must not be negative");
+            }
+            this.cpuMoeLayers = layers;
+            return this;
+        }
+        
+        /**
+         * Keep the most used of the experts in RAM in a GPU cache of this size, 0 to disable it.
+         * Needs {@link #gpuLayers} and either {@link #cpuMoe} or {@link #cpuMoeLayers}.
+         * Every context allocates its own cache. llama.cpp marks this setting as experimental.
+         * Same as {@code --moe-cache-mib} in llama.cpp.
+         */
+        public Builder moeCacheMiB(int mebibytes) {
+            if (mebibytes < 0) {
+                throw new IllegalArgumentException("MoE cache size must not be negative");
+            }
+            this.moeCacheMiB = mebibytes;
+            return this;
+        }
+        
+        /**
+         * Share of the MoE cache misses that the CPU computes instead of uploading the experts to
+         * the GPU, once the cache is full. llama.cpp marks this setting as experimental.
+         * Same as {@code --moe-cache-cpu-share} in llama.cpp.
+         *
+         * @param share from 0 (upload all) to 1
+         */
+        public Builder moeCacheCpuShare(float share) {
+            if (!(share >= 0f && share <= 1f)) {
+                throw new IllegalArgumentException("MoE cache CPU share must be between 0 and 1");
+            }
+            this.moeCacheCpuShare = share;
             return this;
         }
         
