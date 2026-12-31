@@ -127,7 +127,7 @@ public class QuickStart {
 | `cpuThreads` | Threads for CPU inference | #cores |
 | `flashAttention` | Enable Flash Attention | false |
 | `embeddings` | Enable embedding mode | false |
-| `cacheTypeK` / `cacheTypeV` | KV cache quantization. `TQ3_0`, `TBQX3` and `TBQP3` need a llama.cpp build that has them; upstream does not | `F16` |
+| `cacheTypeK` / `cacheTypeV` | KV cache type: `F16`, `F8_E4M3` (FP8), `Q8_0` or `Q4_0`. `Q8_0` and `Q4_0` values need `flashAttention` | `F16` |
 
 ### Sampling
 

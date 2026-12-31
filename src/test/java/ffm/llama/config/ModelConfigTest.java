@@ -61,7 +61,7 @@ class ModelConfigTest {
                     .flashAttention(true)
                     .embeddings(true)
                     .cacheTypeK(KVCacheType.Q8_0)
-                    .cacheTypeV(KVCacheType.TQ3_0)
+                    .cacheTypeV(KVCacheType.Q4_0)
                     .jsonSchema("{}")
                     .dynamicAttentionSharpening(true)
                     .attentionSharpeningFactor(0.5)
@@ -78,7 +78,7 @@ class ModelConfigTest {
             assertTrue(cfg.isFlashAttention());
             assertTrue(cfg.isEmbeddings());
             assertEquals(KVCacheType.Q8_0, cfg.getCacheTypeK());
-            assertEquals(KVCacheType.TQ3_0, cfg.getCacheTypeV());
+            assertEquals(KVCacheType.Q4_0, cfg.getCacheTypeV());
             assertEquals("{}", cfg.getJsonSchema());
             assertTrue(cfg.isEnableGrammar());
             assertTrue(cfg.isDynamicAttentionSharpening());
@@ -89,11 +89,11 @@ class ModelConfigTest {
         @DisplayName("Partial builder usage should not alter untouched fields")
         void partialBuilderUsageShouldRetainDefaults() {
             ModelConfig cfg = ModelConfig.Builder.create()
-                    .cacheTypeK(KVCacheType.TQ3_0)
+                    .cacheTypeK(KVCacheType.Q4_0)
                     .build();
             
             // Only the explicitly set field should change
-            assertEquals(KVCacheType.TQ3_0, cfg.getCacheTypeK());
+            assertEquals(KVCacheType.Q4_0, cfg.getCacheTypeK());
             assertEquals(KVCacheType.F16, cfg.getCacheTypeV(),
                     "cacheTypeV should remain default when only cacheTypeK is set");
         }
@@ -258,7 +258,7 @@ class ModelConfigTest {
             assertEquals(512, cfg.getBatchSize());
             assertTrue(cfg.isFlashAttention());
             assertEquals(KVCacheType.Q8_0, cfg.getCacheTypeK());
-            assertEquals(KVCacheType.TQ3_0, cfg.getCacheTypeV());
+            assertEquals(KVCacheType.Q4_0, cfg.getCacheTypeV());
             assertTrue(cfg.isDynamicAttentionSharpening());
             assertEquals(0.1, cfg.getAttentionSharpeningFactor(), 0.0);
             // defragThreshold, cpuThreads remain defaults
@@ -267,7 +267,7 @@ class ModelConfigTest {
         }
         
         @Test
-        @DisplayName("extremeCompression() should use TurboQuant and 128K context")
+        @DisplayName("extremeCompression() should use 4-bit cache and 128K context")
         void shouldCreateExtremeCompressionConfig() {
             ModelConfig cfg = ModelConfig.extremeCompression();
             assertEquals(99, cfg.getGpuLayers());
@@ -275,8 +275,8 @@ class ModelConfigTest {
             assertEquals(131072, cfg.getContextSize());
             assertEquals(512, cfg.getBatchSize());
             assertTrue(cfg.isFlashAttention());
-            assertEquals(KVCacheType.TBQP3, cfg.getCacheTypeK());
-            assertEquals(KVCacheType.TBQP3, cfg.getCacheTypeV());
+            assertEquals(KVCacheType.Q4_0, cfg.getCacheTypeK());
+            assertEquals(KVCacheType.Q4_0, cfg.getCacheTypeV());
             assertTrue(cfg.isDynamicAttentionSharpening());
             assertEquals(0.15, cfg.getAttentionSharpeningFactor(), 0.0);
         }

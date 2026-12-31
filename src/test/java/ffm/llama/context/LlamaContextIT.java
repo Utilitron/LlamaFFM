@@ -93,11 +93,12 @@ class LlamaContextIT extends IntegrationTestBase {
     }
     
     @Test
-    @DisplayName("Should reject a cache type the library does not have")
-    void shouldRejectUnsupportedCacheType() {
-        String nativeName = LlamaBindings.typeName(KVCacheType.TQ3_0.getNativeId());
-        assumeTrue(nativeName != null && !nativeName.equals("tq3_0"), "Library supports TQ3_0 or does not expose type names");
-        ModelConfig unsupported = ModelConfig.Builder.create().contextSize(128).cacheTypeV(KVCacheType.TQ3_0).build();
-        assertThrows(IllegalArgumentException.class, () -> new LlamaContext(sharedModel, unsupported));
+    @DisplayName("Should create a context with every cache type")
+    void shouldSupportEveryCacheType() {
+        for (KVCacheType type : KVCacheType.values()) {
+            assertEquals(type.getLlamaCppName(), LlamaBindings.typeName(type.getNativeId()));
+            ModelConfig typed = ModelConfig.Builder.create().contextSize(128).flashAttention(true).cacheType(type).build();
+            assertDoesNotThrow(() -> new LlamaContext(sharedModel, typed).close(), type.name());
+        }
     }
 }
