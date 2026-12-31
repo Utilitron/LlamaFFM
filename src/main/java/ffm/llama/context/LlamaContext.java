@@ -101,6 +101,7 @@ public class LlamaContext implements AutoCloseable {
             
         } catch (Throwable t) {
             try { contextArena.close(); } catch (Exception ignored) {}
+            if (t instanceof UnsupportedOperationException unsupported) throw unsupported;
             throw new RuntimeException("Failed to create context", t);
         }
     }
@@ -149,9 +150,13 @@ public class LlamaContext implements AutoCloseable {
             LlamaBindings.CONTEXT_K_CACHE_TYPE.set(contextParams, 0L, (byte) (modelConfig.getCacheTypeK().getNativeId()));
             LlamaBindings.CONTEXT_V_CACHE_TYPE.set(contextParams, 0L, (byte) (modelConfig.getCacheTypeV().getNativeId()));
             
-            // MoE cache
-            LlamaBindings.CONTEXT_MOE_CACHE_SIZE.set(contextParams, 0L, modelConfig.getMoeCacheMiB() * 1024L * 1024L);
-            LlamaBindings.CONTEXT_MOE_CACHE_CPU_SHARE.set(contextParams, 0L, modelConfig.getMoeCacheCpuShare());
+            // MoE cache, which older builds of llama.cpp lack
+            if (modelConfig.getMoeCacheMiB() > 0) {
+                LlamaBindings.CONTEXT_MOE_CACHE_SIZE.set(contextParams, 0L, modelConfig.getMoeCacheMiB() * 1024L * 1024L);
+            }
+            if (modelConfig.getMoeCacheCpuShare() > 0) {
+                LlamaBindings.CONTEXT_MOE_CACHE_CPU_SHARE.set(contextParams, 0L, modelConfig.getMoeCacheCpuShare());
+            }
             
             // Sequences and KV cache layout
             LlamaBindings.CONTEXT_N_SEQ_MAX.set(contextParams, 0L, modelConfig.getMaxSequences());
@@ -182,6 +187,8 @@ public class LlamaContext implements AutoCloseable {
                 LlamaBindings.CONTEXT_YARN_ORIG_CTX.set(contextParams, 0L, rope.originalContext());
             }
             
+        } catch (UnsupportedOperationException e) {
+            throw e;
         } catch (Throwable t) {
             throw new RuntimeException("Failed to apply model config to context params", t);
         }

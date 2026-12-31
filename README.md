@@ -102,7 +102,7 @@ mvn clean install
 
 ## Getting llama.cpp
 
-**Use build b13741** (commit 96585a55b). llama.cpp changes its parameter structs between builds, so LlamaFFM checks the library at startup and refuses one that does not match.
+**Use build b13741** (commit 96585a55b). LlamaFFM 1.0.0 works with this build only, and refuses others at startup. The next version, 1.1.0, also takes [your own build](#using-your-own-build-110).
 
 [llama.cpp's b13741 release](https://github.com/ggml-org/llama.cpp/releases/tag/b13741) has prebuilt libraries:
 
@@ -125,6 +125,21 @@ Tell LlamaFFM where the library is in one of two ways:
 With the prebuilt libraries, also start Java in the library's directory. If you [build llama.cpp yourself](https://github.com/ggml-org/llama.cpp/blob/b13741/docs/build.md) with shared libraries, its backends are linked in by default and any working directory is fine.
 
 To use a GPU, take a build for it and set `gpuLayers(99)` in `ModelConfig`.
+
+### Using Your Own Build (1.1.0)
+
+Set `LLAMA_LIB_PATH` to the llama library of any build from **b10398** (August 2026) on, whether you compiled it or downloaded it:
+
+```bash
+export LLAMA_LIB_PATH=/path/to/llama.cpp/build/bin/libllama.so
+```
+
+llama.cpp changes its parameter structs between builds, so LlamaFFM finds out which ones your library has:
+
+- It knows the structs of the builds from b10398 to b13876.
+- For any other build, such as a newer one or your own fork, it reads them from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, set `LLAMA_HEADER_PATH` to a copy of `include/llama.h` from the same build.
+
+If nothing fits the library, LlamaFFM refuses to start and says why. If your build lacks something, only that setting or function fails, with an `UnsupportedOperationException` that names it. `LlamaBindings.has("llama_...")` tells whether the library has a function.
 
 ---
 
