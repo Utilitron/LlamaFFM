@@ -3,6 +3,7 @@ package ffm.llama.model;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.enums.LoadMode;
+import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.utils.ControlTokenGuard;
 import ffm.llama.utils.NativeMemoryUtils;
 import ffm.llama.utils.TemplateDetector;
@@ -10,6 +11,7 @@ import ffm.llama.utils.TemplateDetector;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -296,6 +299,196 @@ public class LlamaModel implements AutoCloseable {
             return "Unknown";
         } catch (Throwable t) {
             return "Unknown";
+        }
+    }
+    
+    /**
+     * Get the settings stored in the model file, as text. Lists, such as the vocabulary, are not included.
+     */
+    public Map<String, String> getMetadata() {
+        ensureNotClosed();
+        try {
+            int count = (int) LlamaBindings.llama_model_meta_count.invoke(modelPtr);
+            Map<String, String> metadata = new TreeMap<>();
+            for (int i = 0; i < count; i++) {
+                int index = i;
+                metadata.put(
+                        readString((buffer, size) -> (int) LlamaBindings.llama_model_meta_key_by_index.invoke(modelPtr, index, buffer, size)),
+                        readString((buffer, size) -> (int) LlamaBindings.llama_model_meta_val_str_by_index.invoke(modelPtr, index, buffer, size)));
+            }
+            return metadata;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read model metadata", t);
+        }
+    }
+    
+    /**
+     * Get one setting from the model file, such as {@code general.name}
+     *
+     * @return its value as text, or null if the file does not have it or it is a list
+     */
+    public String getMetadata(String key) {
+        ensureNotClosed();
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment nativeKey = arena.allocateFrom(key);
+            return readString((buffer, size) -> (int) LlamaBindings.llama_model_meta_val_str.invoke(modelPtr, nativeKey, buffer, size));
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read model metadata: " + key, t);
+        }
+    }
+    
+    private interface StringReader {
+        /** @return length of the whole text without the terminating NUL, or negative if there is none */
+        int read(MemorySegment buffer, long size) throws Throwable;
+    }
+    
+    private static String readString(StringReader reader) throws Throwable {
+        long size = 256;
+        while (true) {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment buffer = arena.allocate(size);
+                int length = reader.read(buffer, size);
+                if (length < 0) return null;
+                if (length < size) return new String(buffer.asSlice(0, length).toArray(ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8);
+                size = length + 1L;
+            }
+        }
+    }
+    
+    /**
+     * Start a sampler configuration from the settings the model file recommends. Without any, this is the same as
+     * {@code SamplerConfig.builder()}.
+     */
+    public LlamaSampler.SamplerConfig.Builder recommendedSampling() {
+        return recommendedSampling(getMetadata());
+    }
+    
+    static LlamaSampler.SamplerConfig.Builder recommendedSampling(Map<String, String> metadata) {
+        LlamaSampler.SamplerConfig.Builder config = LlamaSampler.SamplerConfig.builder();
+        Float temperature = samplingValue(metadata, "temp");
+        Float topK = samplingValue(metadata, "top_k");
+        Float topP = samplingValue(metadata, "top_p");
+        Float minP = samplingValue(metadata, "min_p");
+        if (topK != null) config.topK(topK.intValue());
+        if (topP != null) config.topP(topP);
+        if (minP != null) config.minP(minP);
+        
+        Float xtcProbability = samplingValue(metadata, "xtc_probability");
+        if (xtcProbability != null && xtcProbability > 0) {
+            config.xtc(new LlamaSampler.Xtc(xtcProbability, or(samplingValue(metadata, "xtc_threshold"), 0.1f)));
+        }
+        Float repeat = samplingValue(metadata, "penalty_repeat");
+        if (repeat != null && repeat != 1.0f) {
+            config.penalties(new LlamaSampler.Penalties((int) or(samplingValue(metadata, "penalty_last_n"), 64), repeat, 0, 0));
+        }
+        float mirostat = or(samplingValue(metadata, "mirostat"), 0);
+        if (mirostat > 0) {
+            config.mirostat(new LlamaSampler.Mirostat((int) mirostat,
+                    or(samplingValue(metadata, "mirostat_tau"), 5.0f), or(samplingValue(metadata, "mirostat_eta"), 0.1f)));
+        }
+        if (temperature != null) {
+            // A temperature of 0 means the most likely token
+            if (temperature <= 0 && mirostat <= 0) config.greedy(true);
+            else config.temperature(temperature);
+        }
+        return config;
+    }
+    
+    private static Float samplingValue(Map<String, String> metadata, String name) {
+        String value = metadata.get("general.sampling." + name);
+        try {
+            return value == null ? null : Float.valueOf(value);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+    
+    private static float or(Float value, float otherwise) {
+        return value != null ? value : otherwise;
+    }
+    
+    /**
+     * Get what kind of model this is, and its dimensions
+     */
+    public ModelArchitecture getArchitecture() {
+        ensureNotClosed();
+        try {
+            int fileType = (int) LlamaBindings.llama_model_ftype.invoke(modelPtr);
+            return new ModelArchitecture(
+                    getMetadata("general.architecture"),
+                    NativeMemoryUtils.readCString((MemorySegment) LlamaBindings.llama_ftype_name.invoke(fileType)),
+                    (boolean) LlamaBindings.llama_model_has_encoder.invoke(modelPtr),
+                    (boolean) LlamaBindings.llama_model_has_decoder.invoke(modelPtr),
+                    (boolean) LlamaBindings.llama_model_is_recurrent.invoke(modelPtr),
+                    (boolean) LlamaBindings.llama_model_is_hybrid.invoke(modelPtr),
+                    (boolean) LlamaBindings.llama_model_is_diffusion.invoke(modelPtr),
+                    (int) LlamaBindings.llama_model_decoder_start_token.invoke(modelPtr),
+                    (int) LlamaBindings.llama_model_n_embd_inp.invoke(modelPtr),
+                    (int) LlamaBindings.llama_model_n_embd_out.invoke(modelPtr),
+                    (int) LlamaBindings.llama_model_n_head.invoke(modelPtr),
+                    (int) LlamaBindings.llama_model_n_head_kv.invoke(modelPtr),
+                    (int) LlamaBindings.llama_model_n_swa.invoke(modelPtr),
+                    (int) LlamaBindings.llama_model_n_layer_swa.invoke(modelPtr),
+                    (int) LlamaBindings.llama_model_n_layer_nextn.invoke(modelPtr),
+                    (float) LlamaBindings.llama_model_rope_freq_scale_train.invoke(modelPtr));
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read model architecture", t);
+        }
+    }
+    
+    /**
+     * Get the IDs of all special tokens, including those for fill-in-the-middle
+     */
+    public SpecialTokens getSpecialTokens() {
+        ensureNotClosed();
+        try {
+            return new SpecialTokens(
+                    getBosToken(), getEosToken(), getEotToken(),
+                    vocabToken(LlamaBindings.llama_vocab_sep),
+                    getNewlineToken(),
+                    vocabToken(LlamaBindings.llama_vocab_pad),
+                    vocabToken(LlamaBindings.llama_vocab_mask),
+                    (boolean) LlamaBindings.llama_vocab_get_add_bos.invoke(vocabPtr),
+                    (boolean) LlamaBindings.llama_vocab_get_add_eos.invoke(vocabPtr),
+                    (boolean) LlamaBindings.llama_vocab_get_add_sep.invoke(vocabPtr),
+                    vocabToken(LlamaBindings.llama_vocab_fim_pre),
+                    vocabToken(LlamaBindings.llama_vocab_fim_suf),
+                    vocabToken(LlamaBindings.llama_vocab_fim_mid),
+                    vocabToken(LlamaBindings.llama_vocab_fim_pad),
+                    vocabToken(LlamaBindings.llama_vocab_fim_rep),
+                    vocabToken(LlamaBindings.llama_vocab_fim_sep));
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read special tokens", t);
+        }
+    }
+    
+    private int vocabToken(MethodHandle getter) throws Throwable {
+        return (int) getter.invoke(vocabPtr);
+    }
+    
+    /**
+     * Whether a token is a control token, which has no text of its own to show
+     */
+    public boolean isControlToken(int tokenId) {
+        ensureNotClosed();
+        requireValidToken(tokenId);
+        try {
+            return (boolean) LlamaBindings.llama_vocab_is_control.invoke(vocabPtr, tokenId);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to check for a control token", t);
+        }
+    }
+    
+    /**
+     * Get the score the tokenizer gives a token
+     */
+    public float getTokenScore(int tokenId) {
+        ensureNotClosed();
+        requireValidToken(tokenId);
+        try {
+            return (float) LlamaBindings.llama_vocab_get_score.invoke(vocabPtr, tokenId);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to get token score", t);
         }
     }
     
