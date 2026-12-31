@@ -76,16 +76,20 @@ class LoadingOptionsIT extends IntegrationTestBase {
     @Test
     @DisplayName("Should override settings of every type in the model file")
     void shouldOverrideMetadata() {
+        String architecture;
+        try (LlamaModel model = new LlamaModel(path, config().build())) {
+            architecture = model.getArchitecture().name();
+        }
         ModelConfig config = config().metadataOverrides(Map.of(
-                "llama.context_length", 1234,
-                "llama.attention.layer_norm_rms_epsilon", 0.5f,
+                architecture + ".context_length", 1234,
+                architecture + ".attention.layer_norm_rms_epsilon", 0.5f,
                 "tokenizer.ggml.add_bos_token", true,
                 "tokenizer.ggml.pre", "default")).build();
         try (LlamaModel model = new LlamaModel(path, config)) {
             assertEquals(1234, model.getTrainContextSize());
         }
         assertNotEquals(generate(config().build()), generate(config().metadataOverrides(
-                Map.of("llama.attention.layer_norm_rms_epsilon", 0.5f)).build()));
+                Map.of(architecture + ".attention.layer_norm_rms_epsilon", 0.5f)).build()));
     }
     
     @Test
