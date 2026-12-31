@@ -196,6 +196,19 @@ LlamaSampler.SamplerConfig lessRepetitive = LlamaSampler.SamplerConfig.builder()
 
 A grammar can also start partway through the output, for example at a tool call: `LlamaGrammar.startingAt(gbnf, "<tool_call>")`.
 
+### Model Information
+
+`LlamaModel` reads what the model file says about itself:
+
+```java
+model.getArchitecture();      // encoder, recurrent or diffusion model, dimensions, quantization
+model.getMetadata();          // every setting in the file
+model.getSpecialTokens();     // including those for fill-in-the-middle
+model.recommendedSampling();  // a SamplerConfig builder with the settings the model recommends
+```
+
+`LibraryInfo.read()` tells which llama.cpp library is loaded and what it supports.
+
 ---
 
 ## Spring AI

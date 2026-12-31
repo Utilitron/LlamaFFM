@@ -323,6 +323,52 @@ public class LlamaBindings {
     private static final MethodHandle ggml_type_name;
     
     // ============================================================================
+    // MODEL, VOCAB AND LIBRARY INFORMATION
+    // ============================================================================
+    public static final MethodHandle llama_model_n_embd_inp;
+    public static final MethodHandle llama_model_n_embd_out;
+    public static final MethodHandle llama_model_n_layer_nextn;
+    public static final MethodHandle llama_model_n_layer_swa;
+    public static final MethodHandle llama_model_n_head;
+    public static final MethodHandle llama_model_n_head_kv;
+    public static final MethodHandle llama_model_n_swa;
+    public static final MethodHandle llama_model_ftype;
+    public static final MethodHandle llama_model_meta_count;
+    public static final MethodHandle llama_model_decoder_start_token;
+    public static final MethodHandle llama_model_has_encoder;
+    public static final MethodHandle llama_model_has_decoder;
+    public static final MethodHandle llama_model_is_recurrent;
+    public static final MethodHandle llama_model_is_hybrid;
+    public static final MethodHandle llama_model_is_diffusion;
+    public static final MethodHandle llama_model_rope_freq_scale_train;
+    public static final MethodHandle llama_model_meta_val_str;
+    public static final MethodHandle llama_model_meta_key_by_index;
+    public static final MethodHandle llama_model_meta_val_str_by_index;
+    public static final MethodHandle llama_ftype_name;
+    public static final MethodHandle llama_vocab_sep;
+    public static final MethodHandle llama_vocab_pad;
+    public static final MethodHandle llama_vocab_mask;
+    public static final MethodHandle llama_vocab_fim_pre;
+    public static final MethodHandle llama_vocab_fim_suf;
+    public static final MethodHandle llama_vocab_fim_mid;
+    public static final MethodHandle llama_vocab_fim_pad;
+    public static final MethodHandle llama_vocab_fim_rep;
+    public static final MethodHandle llama_vocab_fim_sep;
+    public static final MethodHandle llama_vocab_get_add_bos;
+    public static final MethodHandle llama_vocab_get_add_eos;
+    public static final MethodHandle llama_vocab_get_add_sep;
+    public static final MethodHandle llama_vocab_get_score;
+    public static final MethodHandle llama_vocab_is_control;
+    public static final MethodHandle llama_version;
+    public static final MethodHandle llama_print_system_info;
+    public static final MethodHandle llama_max_devices;
+    public static final MethodHandle llama_max_parallel_sequences;
+    public static final MethodHandle llama_supports_mmap;
+    public static final MethodHandle llama_supports_mlock;
+    public static final MethodHandle llama_supports_gpu_offload;
+    public static final MethodHandle llama_supports_rpc;
+    
+    // ============================================================================
     // CHAT TEMPLATE
     // ============================================================================
     public static final MethodHandle llama_model_chat_template;
@@ -797,6 +843,217 @@ public class LlamaBindings {
             llama_vocab_get_suppress_tokens = linker.downcallHandle(
                     lookup.find("llama_vocab_get_suppress_tokens").orElseThrow(),
                     FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS)
+            );
+            
+            // Model, vocab and library information
+            llama_model_n_embd_inp = linker.downcallHandle(
+                    lookup.find("llama_model_n_embd_inp").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_n_embd_out = linker.downcallHandle(
+                    lookup.find("llama_model_n_embd_out").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_n_layer_nextn = linker.downcallHandle(
+                    lookup.find("llama_model_n_layer_nextn").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_n_layer_swa = linker.downcallHandle(
+                    lookup.find("llama_model_n_layer_swa").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_n_head = linker.downcallHandle(
+                    lookup.find("llama_model_n_head").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_n_head_kv = linker.downcallHandle(
+                    lookup.find("llama_model_n_head_kv").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_n_swa = linker.downcallHandle(
+                    lookup.find("llama_model_n_swa").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_ftype = linker.downcallHandle(
+                    lookup.find("llama_model_ftype").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_meta_count = linker.downcallHandle(
+                    lookup.find("llama_model_meta_count").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_decoder_start_token = linker.downcallHandle(
+                    lookup.find("llama_model_decoder_start_token").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_has_encoder = linker.downcallHandle(
+                    lookup.find("llama_model_has_encoder").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_has_decoder = linker.downcallHandle(
+                    lookup.find("llama_model_has_decoder").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_is_recurrent = linker.downcallHandle(
+                    lookup.find("llama_model_is_recurrent").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_is_hybrid = linker.downcallHandle(
+                    lookup.find("llama_model_is_hybrid").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_is_diffusion = linker.downcallHandle(
+                    lookup.find("llama_model_is_diffusion").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_rope_freq_scale_train = linker.downcallHandle(
+                    lookup.find("llama_model_rope_freq_scale_train").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_FLOAT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_meta_val_str = linker.downcallHandle(
+                    lookup.find("llama_model_meta_val_str").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)
+            );
+            
+            llama_model_meta_key_by_index = linker.downcallHandle(
+                    lookup.find("llama_model_meta_key_by_index").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)
+            );
+            
+            llama_model_meta_val_str_by_index = linker.downcallHandle(
+                    lookup.find("llama_model_meta_val_str_by_index").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)
+            );
+            
+            llama_ftype_name = linker.downcallHandle(
+                    lookup.find("llama_ftype_name").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
+            );
+            
+            llama_vocab_sep = linker.downcallHandle(
+                    lookup.find("llama_vocab_sep").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_pad = linker.downcallHandle(
+                    lookup.find("llama_vocab_pad").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_mask = linker.downcallHandle(
+                    lookup.find("llama_vocab_mask").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_fim_pre = linker.downcallHandle(
+                    lookup.find("llama_vocab_fim_pre").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_fim_suf = linker.downcallHandle(
+                    lookup.find("llama_vocab_fim_suf").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_fim_mid = linker.downcallHandle(
+                    lookup.find("llama_vocab_fim_mid").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_fim_pad = linker.downcallHandle(
+                    lookup.find("llama_vocab_fim_pad").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_fim_rep = linker.downcallHandle(
+                    lookup.find("llama_vocab_fim_rep").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_fim_sep = linker.downcallHandle(
+                    lookup.find("llama_vocab_fim_sep").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_get_add_bos = linker.downcallHandle(
+                    lookup.find("llama_vocab_get_add_bos").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_get_add_eos = linker.downcallHandle(
+                    lookup.find("llama_vocab_get_add_eos").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_get_add_sep = linker.downcallHandle(
+                    lookup.find("llama_vocab_get_add_sep").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_get_score = linker.downcallHandle(
+                    lookup.find("llama_vocab_get_score").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_FLOAT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
+            );
+            
+            llama_vocab_is_control = linker.downcallHandle(
+                    lookup.find("llama_vocab_is_control").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
+            );
+            
+            llama_version = linker.downcallHandle(
+                    lookup.find("llama_version").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS)
+            );
+            
+            llama_print_system_info = linker.downcallHandle(
+                    lookup.find("llama_print_system_info").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS)
+            );
+            
+            llama_max_devices = linker.downcallHandle(
+                    lookup.find("llama_max_devices").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG)
+            );
+            
+            llama_max_parallel_sequences = linker.downcallHandle(
+                    lookup.find("llama_max_parallel_sequences").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG)
+            );
+            
+            llama_supports_mmap = linker.downcallHandle(
+                    lookup.find("llama_supports_mmap").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN)
+            );
+            
+            llama_supports_mlock = linker.downcallHandle(
+                    lookup.find("llama_supports_mlock").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN)
+            );
+            
+            llama_supports_gpu_offload = linker.downcallHandle(
+                    lookup.find("llama_supports_gpu_offload").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN)
+            );
+            
+            llama_supports_rpc = linker.downcallHandle(
+                    lookup.find("llama_supports_rpc").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN)
             );
             
             // Chat Templates
