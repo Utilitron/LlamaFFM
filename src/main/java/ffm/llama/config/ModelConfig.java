@@ -1,6 +1,14 @@
 package ffm.llama.config;
 
+import ffm.llama.enums.AttentionType;
 import ffm.llama.enums.KVCacheType;
+import ffm.llama.enums.LazyMode;
+import ffm.llama.enums.LoadMode;
+import ffm.llama.enums.PoolingType;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.Map;
 
 /**
  * Configuration for LLM Model
@@ -109,6 +117,27 @@ public class ModelConfig {
      */
     private final float moeCacheCpuShare;
     
+    // Described on the builder
+    private final LoadMode loadMode;
+    private final LazyMode lazyMode;
+    private final boolean checkTensors;
+    private final boolean repackWeights;
+    private final boolean hostBuffers;
+    private final Map<String, Object> metadataOverrides;
+    private final LoadProgress loadProgress;
+    private final int physicalBatchSize;
+    private final int batchThreads;
+    private final int maxSequences;
+    private final RopeScaling ropeScaling;
+    private final PoolingType poolingType;
+    private final AttentionType attentionType;
+    private final boolean autoFlashAttention;
+    private final boolean bf16Activations;
+    private final Path kvOffloadDirectory;
+    private final boolean fullSlidingWindowCache;
+    private final boolean unifiedKvCache;
+    private final boolean offloadOperations;
+    
     private ModelConfig(Builder builder) {
         this.gpuLayers = builder.gpuLayers;
         this.offloadKvToGpu = builder.offloadKvToGpu;
@@ -130,6 +159,25 @@ public class ModelConfig {
         this.cpuMoeLayers = builder.cpuMoeLayers;
         this.moeCacheMiB = builder.moeCacheMiB;
         this.moeCacheCpuShare = builder.moeCacheCpuShare;
+        this.loadMode = builder.loadMode;
+        this.lazyMode = builder.lazyMode;
+        this.checkTensors = builder.checkTensors;
+        this.repackWeights = builder.repackWeights;
+        this.hostBuffers = builder.hostBuffers;
+        this.metadataOverrides = builder.metadataOverrides;
+        this.loadProgress = builder.loadProgress;
+        this.physicalBatchSize = builder.physicalBatchSize;
+        this.batchThreads = builder.batchThreads;
+        this.maxSequences = builder.maxSequences;
+        this.ropeScaling = builder.ropeScaling;
+        this.poolingType = builder.poolingType;
+        this.attentionType = builder.attentionType;
+        this.autoFlashAttention = builder.autoFlashAttention;
+        this.bf16Activations = builder.bf16Activations;
+        this.kvOffloadDirectory = builder.kvOffloadDirectory;
+        this.fullSlidingWindowCache = builder.fullSlidingWindowCache;
+        this.unifiedKvCache = builder.unifiedKvCache;
+        this.offloadOperations = builder.offloadOperations;
     }
     
     /**
@@ -291,6 +339,82 @@ public class ModelConfig {
         return moeCacheCpuShare;
     }
     
+    public LoadMode getLoadMode() {
+        return loadMode;
+    }
+    
+    public LazyMode getLazyMode() {
+        return lazyMode;
+    }
+    
+    public boolean isCheckTensors() {
+        return checkTensors;
+    }
+    
+    public boolean isRepackWeights() {
+        return repackWeights;
+    }
+    
+    public boolean isHostBuffers() {
+        return hostBuffers;
+    }
+    
+    public Map<String, Object> getMetadataOverrides() {
+        return metadataOverrides;
+    }
+    
+    public LoadProgress getLoadProgress() {
+        return loadProgress;
+    }
+    
+    public int getPhysicalBatchSize() {
+        return physicalBatchSize;
+    }
+    
+    public int getBatchThreads() {
+        return batchThreads;
+    }
+    
+    public int getMaxSequences() {
+        return maxSequences;
+    }
+    
+    public RopeScaling getRopeScaling() {
+        return ropeScaling;
+    }
+    
+    public PoolingType getPoolingType() {
+        return poolingType;
+    }
+    
+    public AttentionType getAttentionType() {
+        return attentionType;
+    }
+    
+    public boolean isAutoFlashAttention() {
+        return autoFlashAttention;
+    }
+    
+    public boolean isBf16Activations() {
+        return bf16Activations;
+    }
+    
+    public Path getKvOffloadDirectory() {
+        return kvOffloadDirectory;
+    }
+    
+    public boolean isFullSlidingWindowCache() {
+        return fullSlidingWindowCache;
+    }
+    
+    public boolean isUnifiedKvCache() {
+        return unifiedKvCache;
+    }
+    
+    public boolean isOffloadOperations() {
+        return offloadOperations;
+    }
+    
     @Override
     public String toString() {
         return String.format(
@@ -324,6 +448,25 @@ public class ModelConfig {
         private int cpuMoeLayers = 0;
         private int moeCacheMiB = 0;
         private float moeCacheCpuShare = 0f;
+        private LoadMode loadMode = null;
+        private LazyMode lazyMode = LazyMode.AUTO;
+        private boolean checkTensors = false;
+        private boolean repackWeights = true;
+        private boolean hostBuffers = true;
+        private Map<String, Object> metadataOverrides = Map.of();
+        private LoadProgress loadProgress = null;
+        private int physicalBatchSize = 0;
+        private int batchThreads = 0;
+        private int maxSequences = 1;
+        private RopeScaling ropeScaling = null;
+        private PoolingType poolingType = PoolingType.UNSPECIFIED;
+        private AttentionType attentionType = AttentionType.UNSPECIFIED;
+        private boolean autoFlashAttention = false;
+        private boolean bf16Activations = false;
+        private Path kvOffloadDirectory = null;
+        private boolean fullSlidingWindowCache = true;
+        private boolean unifiedKvCache = false;
+        private boolean offloadOperations = true;
         
         private Builder() {}
         
@@ -474,6 +617,184 @@ public class ModelConfig {
             }
             this.moeCacheCpuShare = share;
             return this;
+        }
+        
+        /**
+         * How to read the model file, in place of {@link #useMmap} and {@link #useMlock}. Null follows those
+         * two.
+         */
+        public Builder loadMode(LoadMode loadMode) {
+            this.loadMode = loadMode;
+            return this;
+        }
+        
+        /**
+         * When to read large tensors that the model uses only in parts.
+         */
+        public Builder lazyMode(LazyMode lazyMode) {
+            if (!(lazyMode != null)) throw new IllegalArgumentException("Invalid lazyMode: " + lazyMode);
+            this.lazyMode = lazyMode;
+            return this;
+        }
+        
+        /**
+         * Look for invalid values in the model file while loading.
+         */
+        public Builder checkTensors(boolean checkTensors) {
+            this.checkTensors = checkTensors;
+            return this;
+        }
+        
+        /**
+         * Convert weights on the CPU to a layout that computes faster. This turns off memory mapping for those
+         * weights.
+         */
+        public Builder repackWeights(boolean repackWeights) {
+            this.repackWeights = repackWeights;
+            return this;
+        }
+        
+        /**
+         * Load weights that stay in RAM into memory that the GPU can read directly.
+         */
+        public Builder hostBuffers(boolean hostBuffers) {
+            this.hostBuffers = hostBuffers;
+            return this;
+        }
+        
+        /**
+         * Replace settings of the model file, such as {@code tokenizer.ggml.add_bos_token}. The values are an
+         * Integer, Long, Float, Double, Boolean or String, and must match the type in the file.
+         */
+        public Builder metadataOverrides(Map<String, Object> metadataOverrides) {
+            metadataOverrides.forEach(Builder::requireOverride);
+            this.metadataOverrides = Map.copyOf(metadataOverrides);
+            return this;
+        }
+        
+        /**
+         * Called while the model loads.
+         */
+        public Builder loadProgress(LoadProgress loadProgress) {
+            this.loadProgress = loadProgress;
+            return this;
+        }
+        
+        /**
+         * Tokens computed at once. 0 uses the batch size, up to 512 when generating text.
+         */
+        public Builder physicalBatchSize(int physicalBatchSize) {
+            if (!(physicalBatchSize >= 0)) throw new IllegalArgumentException("Invalid physicalBatchSize: " + physicalBatchSize);
+            this.physicalBatchSize = physicalBatchSize;
+            return this;
+        }
+        
+        /**
+         * Threads for reading prompts. 0 uses {@link #cpuThreads}.
+         */
+        public Builder batchThreads(int batchThreads) {
+            if (!(batchThreads >= 0)) throw new IllegalArgumentException("Invalid batchThreads: " + batchThreads);
+            this.batchThreads = batchThreads;
+            return this;
+        }
+        
+        /**
+         * Number of separate texts one context can hold. They share the context size: unless the KV cache is
+         * unified, each gets an equal part of it.
+         */
+        public Builder maxSequences(int maxSequences) {
+            if (!(maxSequences > 0)) throw new IllegalArgumentException("Invalid maxSequences: " + maxSequences);
+            this.maxSequences = maxSequences;
+            return this;
+        }
+        
+        /**
+         * Stretch the position encoding for a longer context. Null follows the model file.
+         */
+        public Builder ropeScaling(RopeScaling ropeScaling) {
+            this.ropeScaling = ropeScaling;
+            return this;
+        }
+        
+        /**
+         * How to combine the embeddings of the tokens into one. Unspecified follows the model file.
+         */
+        public Builder poolingType(PoolingType poolingType) {
+            if (!(poolingType != null)) throw new IllegalArgumentException("Invalid poolingType: " + poolingType);
+            this.poolingType = poolingType;
+            return this;
+        }
+        
+        /**
+         * Which tokens each token can see, for embeddings.
+         */
+        public Builder attentionType(AttentionType attentionType) {
+            if (!(attentionType != null)) throw new IllegalArgumentException("Invalid attentionType: " + attentionType);
+            this.attentionType = attentionType;
+            return this;
+        }
+        
+        /**
+         * Let llama.cpp decide whether to use flash attention, unless {@link #flashAttention} is on.
+         */
+        public Builder autoFlashAttention(boolean autoFlashAttention) {
+            this.autoFlashAttention = autoFlashAttention;
+            return this;
+        }
+        
+        /**
+         * Compute with 16-bit numbers where the model and the device support it. llama.cpp marks this setting
+         * as experimental.
+         */
+        public Builder bf16Activations(boolean bf16Activations) {
+            this.bf16Activations = bf16Activations;
+            return this;
+        }
+        
+        /**
+         * Directory for a file that holds the KV cache of sparse attention layers, for models that have them.
+         * Linux and macOS only. llama.cpp marks this setting as experimental.
+         */
+        public Builder kvOffloadDirectory(Path kvOffloadDirectory) {
+            this.kvOffloadDirectory = kvOffloadDirectory;
+            return this;
+        }
+        
+        /**
+         * For models with a sliding attention window: keep the whole text in the KV cache instead of only the
+         * window. Turning it off saves memory, but then old text cannot be brought back.
+         */
+        public Builder fullSlidingWindowCache(boolean fullSlidingWindowCache) {
+            this.fullSlidingWindowCache = fullSlidingWindowCache;
+            return this;
+        }
+        
+        /**
+         * Share one KV cache between all sequences, so that each can use the whole context.
+         */
+        public Builder unifiedKvCache(boolean unifiedKvCache) {
+            this.unifiedKvCache = unifiedKvCache;
+            return this;
+        }
+        
+        /**
+         * Let the GPU also compute operations on weights that stay in RAM.
+         */
+        public Builder offloadOperations(boolean offloadOperations) {
+            this.offloadOperations = offloadOperations;
+            return this;
+        }
+        
+        private static void requireOverride(String key, Object value) {
+            // llama.cpp has room for 127 bytes of each
+            if (key.isEmpty() || !fits(key)) throw new IllegalArgumentException("Invalid metadata key: " + key);
+            boolean valid = value instanceof String text ? fits(text)
+                    : value instanceof Integer || value instanceof Long || value instanceof Float || value instanceof Double || value instanceof Boolean;
+            if (!valid) throw new IllegalArgumentException("Invalid metadata value for " + key + ": " + value);
+        }
+        
+        private static boolean fits(String text) {
+            return text.indexOf('\0') < 0 && text.getBytes(StandardCharsets.UTF_8).length < 128;
         }
         
         public ModelConfig build() {
