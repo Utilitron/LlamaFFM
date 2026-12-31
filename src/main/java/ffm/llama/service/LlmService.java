@@ -502,6 +502,8 @@ public class LlmService implements AutoCloseable {
             // Get pooling type to determine strategy
             int poolingType = (int) LlamaBindings.llama_pooling_type.invokeExact(ctx.ptr());
             boolean isNone = poolingType == PoolingType.NONE.getValue();
+            // Its result is a score or two, not an embedding
+            if (poolingType == PoolingType.RANK.getValue()) throw new IllegalStateException("A reranking model does not produce embeddings");
             
             // Hard limit = batch size
             int maxTokens = config.getBatchSize();
