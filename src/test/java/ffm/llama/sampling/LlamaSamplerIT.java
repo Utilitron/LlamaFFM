@@ -1,0 +1,148 @@
+package ffm.llama.sampling;
+
+import ffm.llama.IntegrationTestBase;
+import ffm.llama.config.ModelConfig;
+import ffm.llama.context.LlamaContext;
+import ffm.llama.model.LlamaModel;
+import ffm.llama.sampling.LlamaSampler.*;
+import ffm.llama.session.GenerationSession;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIf;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@EnabledIf("ffm.llama.sampling.LlamaSamplerIT#modelAvailable")
+class LlamaSamplerIT extends IntegrationTestBase {
+    
+    static boolean modelAvailable() {
+        return hasTestModel();
+    }
+    
+    private static LlamaModel model;
+    private static LlamaContext context;
+    
+    @BeforeAll
+    static void load() {
+        model = new LlamaModel(resourceToPath(getTestModelPath()).toString(),
+                ModelConfig.Builder.create().contextSize(512).batchSize(128).build());
+        context = new LlamaContext(model);
+    }
+    
+    @AfterAll
+    static void close() {
+        if (context != null) context.close();
+        if (model != null) model.close();
+    }
+    
+    private static int token(String text) {
+        int[] tokens = model.tokenize(text, false, false);
+        assertEquals(1, tokens.length, "The test needs a single token for " + text);
+        return tokens[0];
+    }
+    
+    private static GenerationSession session(SamplerConfig config, String prompt) {
+        GenerationSession session = GenerationSession.builder().model(model).context(context).sampler(config).build();
+        session.reset();
+        session.prefill(model.tokenize(prompt, true, false));
+        return session;
+    }
+    
+    private static String generate(SamplerConfig config, String prompt, int tokens) {
+        try (GenerationSession session = session(config, prompt)) {
+            return session.generateToString(tokens);
+        }
+    }
+    
+    private static SamplerConfig.Builder greedy() {
+        return SamplerConfig.builder().greedy(true).topK(0).topP(1).minP(0).temperature(1);
+    }
+    
+    /** Makes a token certain unless something forbids or penalizes it */
+    private static Map<Integer, Float> prefer(String text) {
+        return Map.of(token(text), 500f);
+    }
+    
+    @Test
+    @DisplayName("Logit bias should choose and ban tokens")
+    void shouldApplyLogitBias() {
+        assertEquals("hihi", generate(greedy().logitBias(prefer("hi")).build(), "a", 2));
+        assertFalse(generate(greedy().logitBias(Map.of(token("hi"), Float.NEGATIVE_INFINITY)).build(), "a", 5).contains("hi"));
+        assertThrows(RuntimeException.class, () -> generate(greedy().logitBias(Map.of(-1, 1f)).build(), "a", 1));
+        assertThrows(RuntimeException.class, () -> generate(greedy().grammar(LlamaGrammar.of("root ::= \"a\""))
+                .logitBias(Map.of(model.getEosToken(), Float.NEGATIVE_INFINITY)).build(), "a", 1));
+    }
+    
+    @Test
+    @DisplayName("Repetition penalties should count the prompt, and forget it on reset")
+    void shouldPenalizeTokensFromThePrompt() {
+        SamplerConfig config = greedy().logitBias(prefer("hi")).penalties(new Penalties(64, 1, 0, 1000)).build();
+        assertNotEquals("hi", generate(config, "hi", 1));
+        try (GenerationSession session = session(config, "hi")) {
+            session.reset();
+            session.prefill(model.tokenize("a", true, false));
+            assertEquals("hi", session.generateToString(1));
+            assertNotEquals("hi", session.generateToString(1));
+        }
+    }
+    
+    @Test
+    @DisplayName("DRY should stop a repeated sequence but allow the first tokens")
+    void shouldApplyDry() {
+        Dry dry = new Dry(1000, 1.75f, 2, 64, List.of("\n"));
+        String text = generate(greedy().logitBias(prefer("hi")).dry(dry).build(), "a", 8);
+        assertTrue(text.startsWith("hihi"), text);
+        assertNotEquals("hi".repeat(8), text);
+    }
+    
+    @Test
+    @DisplayName("A grammar with a trigger should leave the text before it alone")
+    void shouldStartGrammarAtTrigger() {
+        LlamaGrammar grammar = LlamaGrammar.startingAt("root ::= \"hi\" \"yes\"", "hi");
+        assertEquals("hiyes", generate(greedy().logitBias(prefer("hi")).grammar(grammar).build(), "a", 10));
+        
+        LlamaGrammar byToken = new LlamaGrammar("root ::= \"hi\" \"yes\"", "root", List.of(), List.of(token("hi")));
+        assertEquals("hiyes", generate(greedy().logitBias(prefer("hi")).grammar(byToken).build(), "a", 10));
+        
+        // The word is text, not a regular expression, and it does not appear here
+        LlamaGrammar unused = LlamaGrammar.startingAt("root ::= \"yes\"", "(.*[");
+        assertEquals("hihi", generate(greedy().logitBias(prefer("hi")).grammar(unused).build(), "a", 2));
+    }
+    
+    @Test
+    @DisplayName("XTC should remove the most likely token when another is likely enough")
+    void shouldApplyXtc() {
+        // The high temperature brings the two within reach of each other, far above every other token
+        SamplerConfig.Builder two = greedy().temperature(100).logitBias(Map.of(token("hi"), 5020f, token("yes"), 5000f));
+        assertEquals("hi", generate(two.build(), "a", 1));
+        assertEquals("yes", generate(two.xtc(new Xtc(1, 0.1f)).build(), "a", 1));
+    }
+    
+    @Test
+    @DisplayName("Every other sampler should generate, and repeat itself with the same seed")
+    void shouldGenerateWithEachSampler() {
+        List<SamplerConfig.Builder> configs = List.of(
+                SamplerConfig.builder().typicalP(0.5f),
+                SamplerConfig.builder().topNSigma(2),
+                SamplerConfig.builder().dynamicTemperature(new DynamicTemperature(0.5f, 1)),
+                SamplerConfig.builder().mirostat(new Mirostat(1, 5, 0.1f)),
+                SamplerConfig.builder().mirostat(Mirostat.v2()),
+                SamplerConfig.builder().adaptiveP(new AdaptiveP(0.3f, 0.9f)),
+                SamplerConfig.builder().infill(true),
+                SamplerConfig.builder().penalties(Penalties.repeat(1.1f)).dry(Dry.of(0.8f)).xtc(new Xtc(0.5f, 0.1f)));
+        for (SamplerConfig.Builder builder : configs) {
+            SamplerConfig config = builder.seed(7).build();
+            assertEquals(generate(config, "hello", 20), generate(config, "hello", 20));
+        }
+    }
+    
+    @Test
+    @DisplayName("Should explain that a sampler needs the vocabulary")
+    void shouldRequireVocabulary() {
+        RuntimeException error = assertThrows(RuntimeException.class,
+                () -> new LlamaSampler(greedy().penalties(Penalties.repeat(1.1f)).build(), null));
+        assertTrue(error.getCause().getMessage().contains("vocabulary"), error.toString());
+    }
+}
