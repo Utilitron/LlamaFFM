@@ -125,8 +125,7 @@ class LlmServiceIT extends IntegrationTestBase {
                  LlamaContext context = new LlamaContext(model);
                  GenerationSession session = GenerationSession.builder().model(model).context(context).build()) {
                 session.prefill(model.tokenize("Hello", true, true));
-                // Limited, because a model with random weights may never end its reply
-                assertTrue(session.generate(text -> {}, 8) > 0);
+                assertFalse(session.generateToString(20).isEmpty());
             }
         }
         
