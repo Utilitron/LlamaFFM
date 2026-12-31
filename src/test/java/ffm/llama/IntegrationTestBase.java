@@ -28,6 +28,8 @@ public abstract class IntegrationTestBase {
             LlamaLoader.load();
             return true;
         } catch (UnsatisfiedLinkError | IllegalStateException e) {
+            // Set by the test workflow, where a library that does not load is a failure
+            if (Boolean.parseBoolean(System.getenv("LLAMA_TEST_REQUIRED"))) throw e;
             System.err.println("Native library not available: " + e.getMessage());
             return false;
         }
