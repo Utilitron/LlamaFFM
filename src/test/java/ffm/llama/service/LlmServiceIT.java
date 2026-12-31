@@ -116,10 +116,12 @@ class LlmServiceIT extends IntegrationTestBase {
         @DisplayName("Should generate with an FP8 cache without flash attention")
         void shouldGenerateWithFp8Cache() {
             ModelConfig config = config().cacheType(KVCacheType.F8_E4M3).build();
-            try (LlmService service = new LlmService()) {
-                service.loadModel(modelPath, config, 1);
-                String name = service.getLoadedModelNames().iterator().next();
-                assertFalse(service.generate(name, List.of(new ChatMessage(MessageRole.USER, "Hello"))).isEmpty());
+            try (LlamaModel model = new LlamaModel(modelPath, config);
+                 LlamaContext context = new LlamaContext(model);
+                 GenerationSession session = GenerationSession.builder().model(model).context(context).build()) {
+                session.prefill(model.tokenize("Hello", true, true));
+                // Limited, because a model with random weights may never end its reply
+                assertTrue(session.generate(text -> {}, 8) > 0);
             }
         }
         
