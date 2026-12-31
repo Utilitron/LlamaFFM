@@ -39,8 +39,8 @@ class KVCacheTypeTest {
         @DisplayName("Should have correct bitsPerWeight")
         void shouldHaveCorrectBitsPerWeight() {
             assertEquals(16, KVCacheType.F16.getBitsPerWeight(), 0.01);
-            assertEquals(8, KVCacheType.Q8_0.getBitsPerWeight(), 0.01);
-            assertEquals(4, KVCacheType.Q4_0.getBitsPerWeight(), 0.01);
+            assertEquals(8.5, KVCacheType.Q8_0.getBitsPerWeight(), 0.01);
+            assertEquals(4.5, KVCacheType.Q4_0.getBitsPerWeight(), 0.01);
             assertEquals(8, KVCacheType.F8_E4M3.getBitsPerWeight(), 0.01);
         }
         
@@ -48,9 +48,12 @@ class KVCacheTypeTest {
         @DisplayName("Should have correct compression ratio")
         void shouldHaveCorrectCompressionRatio() {
             assertEquals(1.0, KVCacheType.F16.getCompressionRatio(), 0.01);
-            assertEquals(2.0, KVCacheType.Q8_0.getCompressionRatio(), 0.01);
-            assertEquals(4.0, KVCacheType.Q4_0.getCompressionRatio(), 0.01);
+            assertEquals(1.88, KVCacheType.Q8_0.getCompressionRatio(), 0.01);
+            assertEquals(3.56, KVCacheType.Q4_0.getCompressionRatio(), 0.01);
             assertEquals(2.0, KVCacheType.F8_E4M3.getCompressionRatio(), 0.01);
+            for (KVCacheType type : KVCacheType.values()) {
+                assertEquals(16 / type.getBitsPerWeight(), type.getCompressionRatio(), 0.01, type.name());
+            }
         }
     }
     
