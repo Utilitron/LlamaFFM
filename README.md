@@ -159,6 +159,17 @@ String model = llm.loadModel("/path/to/model.gguf", config);
 | `moeCacheMiB` | **1.1.0** · GPU cache for the experts in RAM, in MiB per context (experimental) | 0 (off) |
 | `moeCacheCpuShare` | **1.1.0** · Share of the cache misses computed on the CPU, 0 to 1 (experimental) | 0 |
 
+**1.1.0** · The builder has more settings, off or at llama.cpp's defaults unless you change them:
+
+| Purpose | Settings |
+|---------|----------|
+| Loading | `loadMode`, `lazyMode`, `checkTensors`, `repackWeights`, `hostBuffers`, `metadataOverrides`, `loadProgress` |
+| Longer context | `ropeScaling`, for example `RopeScaling.yarn(4)` |
+| Prompt speed | `physicalBatchSize`, `batchThreads` |
+| KV cache | `maxSequences`, `unifiedKvCache`, `fullSlidingWindowCache`, `kvOffloadDirectory` (experimental) |
+| Embeddings | `poolingType`, `attentionType` |
+| Computation | `autoFlashAttention`, `offloadOperations`, `bf16Activations` (experimental) |
+
 ### Running MoE Models Larger than the GPU (1.1.0)
 
 Keep the experts in RAM and the rest of the model on the GPU, and give the most used experts a cache in GPU memory:
