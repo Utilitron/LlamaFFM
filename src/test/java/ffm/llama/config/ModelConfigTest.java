@@ -39,6 +39,43 @@ class ModelConfigTest {
             assertFalse(cfg.isEnableGrammar());
             assertFalse(cfg.isDynamicAttentionSharpening());
             assertEquals(0.1, cfg.getAttentionSharpeningFactor(), 0.0);
+            assertFalse(cfg.isCpuMoe());
+            assertEquals(0, cfg.getCpuMoeLayers());
+            assertEquals(0, cfg.getMoeCacheMiB());
+            assertEquals(0f, cfg.getMoeCacheCpuShare(), 0f);
+        }
+    }
+    
+    @Nested
+    @DisplayName("Builder – MoE settings")
+    class MoeSettings {
+        
+        @Test
+        @DisplayName("Should set every MoE field")
+        void shouldSetMoeFields() {
+            ModelConfig cfg = ModelConfig.Builder.create()
+                    .cpuMoe(true)
+                    .cpuMoeLayers(12)
+                    .moeCacheMiB(8192)
+                    .moeCacheCpuShare(0.5f)
+                    .build();
+            
+            assertTrue(cfg.isCpuMoe());
+            assertEquals(12, cfg.getCpuMoeLayers());
+            assertEquals(8192, cfg.getMoeCacheMiB());
+            assertEquals(0.5f, cfg.getMoeCacheCpuShare(), 0f);
+        }
+        
+        @Test
+        @DisplayName("Should reject values out of range")
+        void shouldRejectInvalidValues() {
+            ModelConfig.Builder builder = ModelConfig.Builder.create();
+            
+            assertThrows(IllegalArgumentException.class, () -> builder.cpuMoeLayers(-1));
+            assertThrows(IllegalArgumentException.class, () -> builder.moeCacheMiB(-1));
+            assertThrows(IllegalArgumentException.class, () -> builder.moeCacheCpuShare(-0.1f));
+            assertThrows(IllegalArgumentException.class, () -> builder.moeCacheCpuShare(1.1f));
+            assertThrows(IllegalArgumentException.class, () -> builder.moeCacheCpuShare(Float.NaN));
         }
     }
     

@@ -128,6 +128,34 @@ public class QuickStart {
 | `flashAttention` | Enable Flash Attention | false |
 | `embeddings` | Enable embedding mode | false |
 | `cacheTypeK` / `cacheTypeV` | KV cache quantization. `TQ3_0`, `TBQX3` and `TBQP3` need a llama.cpp build that has them; upstream does not | `F16` |
+| `cpuMoe` | Keep the experts of all Mixture of Experts (MoE) layers in RAM | false |
+| `cpuMoeLayers` | Keep the experts of the first N layers in RAM | 0 |
+| `moeCacheMiB` | GPU cache for the experts in RAM, in MiB per context (experimental) | 0 (off) |
+| `moeCacheCpuShare` | Share of the cache misses computed on the CPU, 0 to 1 (experimental) | 0 |
+
+### Running MoE Models Larger than the GPU
+
+Keep the experts in RAM and the rest of the model on the GPU, and give the most used experts a cache in GPU memory:
+
+```java
+ModelConfig config = ModelConfig.Builder.create()
+    .gpuLayers(99)
+    .offloadKvToGpu(true)
+    .cpuMoe(true)
+    .moeCacheMiB(8192)
+    .useMmap(false)
+    .contextSize(8192)
+    .build();
+
+service.loadModel("/path/to/moe-model.gguf", config, 1);
+```
+
+- Every context has its own cache, and `loadModel` creates 4 contexts unless you pass a pool size. The 1 above keeps it to a single 8 GiB cache.
+- `useMmap(false)` loads the experts into pinned memory, which uploads faster, but they must fit in RAM. Keep mmap for models larger than the RAM.
+- If the cache cannot hold the experts of one token, creating the context fails. `LlamaBindings.enableLogging()` shows the reason, and the size and hit rate of the cache.
+- `moeCacheCpuShare` can help when RAM is fast compared to the link to the GPU. Measure it, and leave at least 2 CPUs free with `cpuThreads`.
+
+llama.cpp describes the details in [docs/moe-cache.md](https://github.com/ggml-org/llama.cpp/blob/b13741/docs/moe-cache.md). Its automatic sizing (`--moe-cache-fit`) is part of its own tools, not of the library.
 
 ### Sampling
 
@@ -170,6 +198,8 @@ export LLAMA_LIB_PATH=/path/to/libllama.so
 export LLAMA_TEST_MODEL_RESOURCE=model.gguf
 mvn verify -Pintegration-tests
 ```
+
+The MoE cache test also needs a llama.cpp build with a GPU backend, and `LLAMA_TEST_MOE_MODEL_RESOURCE` set to a MoE model in the same directory.
 
 ---
 
