@@ -127,7 +127,7 @@ public class QuickStart {
 | `cpuThreads` | Threads for CPU inference | #cores |
 | `flashAttention` | Enable Flash Attention | false |
 | `embeddings` | Enable embedding mode | false |
-| `cacheTypeK` / `cacheTypeV` | KV cache quantization. `TQ3_0`, `TBQX3` and `TBQP3` need a llama.cpp build that has them; upstream does not | `F16` |
+| `cacheTypeK` / `cacheTypeV` | KV cache type: `F32`, `F16`, `BF16`, `F8_E4M3` (FP8), `Q8_0`, `Q5_1`, `Q5_0`, `Q4_1`, `Q4_0` or `IQ4_NL`. The `Q` and `IQ` types need `flashAttention` when used for values | `F16` |
 | `cpuMoe` | Keep the experts of all Mixture of Experts (MoE) layers in RAM | false |
 | `cpuMoeLayers` | Keep the experts of the first N layers in RAM | 0 |
 | `moeCacheMiB` | GPU cache for the experts in RAM, in MiB per context (experimental) | 0 (off) |
