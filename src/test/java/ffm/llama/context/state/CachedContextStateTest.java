@@ -22,7 +22,7 @@ class CachedContextStateTest {
                 .contextSize(4096)
                 .batchSize(512)
                 .cacheTypeK(KVCacheType.Q8_0)
-                .cacheTypeV(KVCacheType.TQ3_0)
+                .cacheTypeV(KVCacheType.Q4_0)
                 .embeddings(false)
                 .build();
     }
@@ -65,7 +65,7 @@ class CachedContextStateTest {
                     .contextSize(2048)  // different from 4096
                     .batchSize(512)
                     .cacheTypeK(KVCacheType.Q8_0)
-                    .cacheTypeV(KVCacheType.TQ3_0)
+                    .cacheTypeV(KVCacheType.Q4_0)
                     .embeddings(false)
                     .build();
             CachedContextState state = new CachedContextState(DUMMY_BYTES, baseConfig, 0, TEST_MODEL_PATH, 0);
@@ -79,7 +79,7 @@ class CachedContextStateTest {
                     .contextSize(4096)
                     .batchSize(256)    // different
                     .cacheTypeK(KVCacheType.Q8_0)
-                    .cacheTypeV(KVCacheType.TQ3_0)
+                    .cacheTypeV(KVCacheType.Q4_0)
                     .embeddings(false)
                     .build();
             CachedContextState state = new CachedContextState(DUMMY_BYTES, baseConfig, 0, TEST_MODEL_PATH, 0);
@@ -93,7 +93,7 @@ class CachedContextStateTest {
                     .contextSize(4096)
                     .batchSize(512)
                     .cacheTypeK(KVCacheType.F16)   // different
-                    .cacheTypeV(KVCacheType.TQ3_0)
+                    .cacheTypeV(KVCacheType.Q4_0)
                     .embeddings(false)
                     .build();
             CachedContextState state = new CachedContextState(DUMMY_BYTES, baseConfig, 0, TEST_MODEL_PATH, 0);
@@ -121,7 +121,7 @@ class CachedContextStateTest {
                     .contextSize(4096)
                     .batchSize(512)
                     .cacheTypeK(KVCacheType.Q8_0)
-                    .cacheTypeV(KVCacheType.TQ3_0)
+                    .cacheTypeV(KVCacheType.Q4_0)
                     .embeddings(true)   // different
                     .build();
             CachedContextState state = new CachedContextState(DUMMY_BYTES, baseConfig, 0, TEST_MODEL_PATH, 0);
