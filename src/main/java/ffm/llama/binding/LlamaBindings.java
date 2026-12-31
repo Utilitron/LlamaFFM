@@ -128,6 +128,14 @@ public class LlamaBindings {
     ).withByteAlignment(8).withName("llama_chat_message");
     
     /**
+     * Layout for llama_logit_bias
+     */
+    public static final StructLayout LOGIT_BIAS_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.JAVA_INT.withName("token"),
+            ValueLayout.JAVA_FLOAT.withName("bias")                         // Added to the token's logit
+    ).withByteAlignment(4).withName("llama_logit_bias");
+    
+    /**
      * Layout for llama_perf_context_data
      * Returned by value from llama_perf_context
      */
@@ -248,6 +256,21 @@ public class LlamaBindings {
     public static final MethodHandle llama_sampler_sample;
     public static final MethodHandle llama_sampler_free;
     public static final MethodHandle llama_sampler_init_grammar;
+    public static final MethodHandle llama_sampler_init_typical;
+    public static final MethodHandle llama_sampler_init_temp_ext;
+    public static final MethodHandle llama_sampler_init_xtc;
+    public static final MethodHandle llama_sampler_init_top_n_sigma;
+    public static final MethodHandle llama_sampler_init_mirostat;
+    public static final MethodHandle llama_sampler_init_mirostat_v2;
+    public static final MethodHandle llama_sampler_init_grammar_lazy_patterns;
+    public static final MethodHandle llama_sampler_init_penalties;
+    public static final MethodHandle llama_sampler_init_dry;
+    public static final MethodHandle llama_sampler_init_adaptive_p;
+    public static final MethodHandle llama_sampler_init_logit_bias;
+    public static final MethodHandle llama_sampler_init_infill;
+    public static final MethodHandle llama_sampler_accept;
+    public static final MethodHandle llama_sampler_reset;
+    public static final MethodHandle llama_vocab_get_suppress_tokens;
     public static final MethodHandle llama_get_memory;
     public static final MethodHandle llama_memory_clear;
     public static final MethodHandle llama_memory_seq_rm;
@@ -685,6 +708,82 @@ public class LlamaBindings {
             llama_sampler_init_grammar = linker.downcallHandle(
                     lookup.find("llama_sampler_init_grammar").orElseThrow(),
                     FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS)
+            );
+            
+            // Remaining samplers
+            llama_sampler_init_typical = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_typical").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_LONG)
+            );
+            
+            llama_sampler_init_temp_ext = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_temp_ext").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_FLOAT)
+            );
+            
+            llama_sampler_init_xtc = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_xtc").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT)
+            );
+            
+            llama_sampler_init_top_n_sigma = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_top_n_sigma").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_FLOAT)
+            );
+            
+            llama_sampler_init_mirostat = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_mirostat").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_INT)
+            );
+            
+            llama_sampler_init_mirostat_v2 = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_mirostat_v2").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_FLOAT)
+            );
+            
+            llama_sampler_init_grammar_lazy_patterns = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_grammar_lazy_patterns").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)
+            );
+            
+            llama_sampler_init_penalties = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_penalties").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_FLOAT)
+            );
+            
+            llama_sampler_init_dry = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_dry").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)
+            );
+            
+            llama_sampler_init_adaptive_p = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_adaptive_p").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_INT)
+            );
+            
+            llama_sampler_init_logit_bias = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_logit_bias").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_sampler_init_infill = linker.downcallHandle(
+                    lookup.find("llama_sampler_init_infill").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS)
+            );
+            
+            llama_sampler_accept = linker.downcallHandle(
+                    lookup.find("llama_sampler_accept").orElseThrow(),
+                    FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
+            );
+            
+            llama_sampler_reset = linker.downcallHandle(
+                    lookup.find("llama_sampler_reset").orElseThrow(),
+                    FunctionDescriptor.ofVoid(ValueLayout.ADDRESS)
+            );
+            
+            llama_vocab_get_suppress_tokens = linker.downcallHandle(
+                    lookup.find("llama_vocab_get_suppress_tokens").orElseThrow(),
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS)
             );
             
             // Chat Templates

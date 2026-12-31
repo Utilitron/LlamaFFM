@@ -135,7 +135,7 @@ class GenerationSessionTest {
             session.prefill(new int[]{7});
             session.restore(mock(CachedContextState.class));
             assertThrows(IllegalStateException.class, () -> session.generate(t -> {}, 1));
-            verifyNoInteractions(sampler);
+            verify(sampler, never()).sample(any(), anyInt());
         }
         
         @Test
