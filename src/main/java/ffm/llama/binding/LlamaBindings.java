@@ -49,6 +49,14 @@ public class LlamaBindings {
             MemoryLayout.paddingLayout(2)                           // 2 bytes (Alignment)
     ).withByteAlignment(8).withName("llama_model_params");
     /**
+     * Layout for llama_model_tensor_buft_override
+     * Element of the tensor_buft_overrides array, which ends with an element whose pattern is NULL
+     */
+    public static final StructLayout TENSOR_BUFT_OVERRIDE_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.ADDRESS.withName("pattern"),                        // Regular expression, searched for in the tensor names
+            ValueLayout.ADDRESS.withName("buft")                            // Buffer type for the tensors that match
+    ).withByteAlignment(8).withName("llama_model_tensor_buft_override");
+    /**
      * Layout for llama_context_params
      * Controls inference behavior, KV cache, and memory allocation
      */
@@ -150,6 +158,9 @@ public class LlamaBindings {
     // Model
     public static final VarHandle MODEL_N_GPU_LAYERS = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("n_gpu_layers"));
     public static final VarHandle MODEL_LOAD_MODE = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("load_mode"));
+    public static final VarHandle MODEL_TENSOR_BUFT_OVERRIDES = MODEL_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("tensor_buft_overrides"));
+    public static final VarHandle TENSOR_BUFT_OVERRIDE_PATTERN = TENSOR_BUFT_OVERRIDE_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("pattern"));
+    public static final VarHandle TENSOR_BUFT_OVERRIDE_BUFT = TENSOR_BUFT_OVERRIDE_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("buft"));
     
     // ============================================================================
     // CACHED VARHANDLES - Context Params
@@ -170,6 +181,8 @@ public class LlamaBindings {
     public static final VarHandle CONTEXT_EMBEDDINGS = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("embeddings"));
     public static final VarHandle CONTEXT_K_CACHE_TYPE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("type_k"));
     public static final VarHandle CONTEXT_V_CACHE_TYPE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("type_v"));
+    public static final VarHandle CONTEXT_MOE_CACHE_SIZE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("moe_cache_size"));
+    public static final VarHandle CONTEXT_MOE_CACHE_CPU_SHARE = CONTEXT_PARAMS_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("moe_cache_cpu_share"));
     // Batch
     public static final VarHandle BATCH_N_TOKENS = BATCH_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("n_tokens"));
     public static final VarHandle BATCH_TOKEN = BATCH_LAYOUT.varHandle(MemoryLayout.PathElement.groupElement("token"));
@@ -748,6 +761,22 @@ public class LlamaBindings {
             return name.address() == 0L ? "none" : NativeMemoryUtils.readCString(name);
         } catch (Throwable t) {
             throw new RuntimeException("Failed to get name of ggml type " + typeId, t);
+        }
+    }
+    
+    /**
+     * Get the buffer type for tensors kept in RAM (ggml_backend_cpu_buffer_type)
+     */
+    public static MemorySegment cpuBufferType() {
+        String function = "ggml_backend_cpu_buffer_type";
+        // Part of libggml-base, which Windows does not search through llama.dll, but llama.dll has already loaded it
+        MemorySegment address = lookup.find(function)
+                .or(() -> SymbolLookup.libraryLookup(System.mapLibraryName("ggml-base"), Arena.global()).find(function))
+                .orElseThrow(() -> new IllegalStateException(function + " not found in the loaded llama library"));
+        try {
+            return (MemorySegment) linker.downcallHandle(address, FunctionDescriptor.of(ValueLayout.ADDRESS)).invoke();
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to get the CPU buffer type", t);
         }
     }
     

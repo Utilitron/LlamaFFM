@@ -66,6 +66,7 @@ public class LlamaContext implements AutoCloseable {
         
         requireSupported(this.modelConfig.getCacheTypeK());
         requireSupported(this.modelConfig.getCacheTypeV());
+        requireExpertsInRam(this.modelConfig, model.getModelConfig());
         
         // Shared, so that the context can be closed from another thread, such as a shutdown hook
         this.contextArena = Arena.ofShared();
@@ -141,6 +142,9 @@ public class LlamaContext implements AutoCloseable {
             LlamaBindings.CONTEXT_K_CACHE_TYPE.set(contextParams, 0L, (byte) (modelConfig.getCacheTypeK().getNativeId()));
             LlamaBindings.CONTEXT_V_CACHE_TYPE.set(contextParams, 0L, (byte) (modelConfig.getCacheTypeV().getNativeId()));
             
+            // MoE cache
+            LlamaBindings.CONTEXT_MOE_CACHE_SIZE.set(contextParams, 0L, modelConfig.getMoeCacheMiB() * 1024L * 1024L);
+            LlamaBindings.CONTEXT_MOE_CACHE_CPU_SHARE.set(contextParams, 0L, modelConfig.getMoeCacheCpuShare());
             
         } catch (Throwable t) {
             throw new RuntimeException("Failed to apply model config to context params", t);
@@ -155,6 +159,17 @@ public class LlamaContext implements AutoCloseable {
         if (nativeName != null && !nativeName.equals(type.getLlamaCppName())) {
             throw new IllegalArgumentException("KV cache type " + type + " is not supported by the loaded llama library: ggml type "
                     + type.getNativeId() + " is '" + nativeName + "', expected '" + type.getLlamaCppName() + "'");
+        }
+    }
+    
+    /**
+     * Reject a MoE cache that has nothing to cache. llama.cpp only logs a warning and runs without it.
+     */
+    private static void requireExpertsInRam(ModelConfig config, ModelConfig loadedWith) {
+        if (config.getMoeCacheMiB() == 0) return;
+        if (loadedWith.getGpuLayers() == 0 || !(loadedWith.isCpuMoe() || loadedWith.getCpuMoeLayers() > 0)) {
+            throw new IllegalArgumentException("moeCacheMiB needs a model loaded with gpuLayers and with cpuMoe or cpuMoeLayers: "
+                    + "the cache holds experts of GPU layers that are kept in RAM");
         }
     }
     
@@ -216,6 +231,7 @@ public class LlamaContext implements AutoCloseable {
         System.out.println("GPU Layers:       " + modelConfig.getGpuLayers());
         System.out.println("KV on GPU:        " + modelConfig.isOffloadKvToGpu());
         System.out.println("Flash Attn:       " + modelConfig.isFlashAttention());
+        System.out.println("MoE Cache:        " + modelConfig.getMoeCacheMiB() + " MiB");
         kvCache.printInfo();
         System.out.println("=".repeat(60));
         System.out.println("\n\n");

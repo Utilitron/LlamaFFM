@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 /**
@@ -122,9 +123,32 @@ public class LlamaModel implements AutoCloseable {
             // Set load mode: mmap (memory-mapped file I/O for SSD offloading) and mlock (prevent swapping)
             LlamaBindings.MODEL_LOAD_MODE.set(modelParams, 0L, LoadMode.of(config.isUseMmap(), config.isUseMlock()).getValue());
             
+            // Keep MoE experts in RAM
+            String expertPattern = cpuExpertPattern(config);
+            if (expertPattern != null) {
+                // Zeroed, so the second element ends the list
+                MemorySegment overrides = modelArena.allocate(LlamaBindings.TENSOR_BUFT_OVERRIDE_LAYOUT, 2);
+                LlamaBindings.TENSOR_BUFT_OVERRIDE_PATTERN.set(overrides, 0L, modelArena.allocateFrom(expertPattern));
+                LlamaBindings.TENSOR_BUFT_OVERRIDE_BUFT.set(overrides, 0L, LlamaBindings.cpuBufferType());
+                LlamaBindings.MODEL_TENSOR_BUFT_OVERRIDES.set(modelParams, 0L, overrides);
+            }
+            
         } catch (Throwable t) {
             throw new RuntimeException("Failed to apply model config to model params", t);
         }
+    }
+    
+    /**
+     * Get the regular expression for the names of the expert tensors to keep in RAM, or null for none
+     */
+    static String cpuExpertPattern(ModelConfig config) {
+        // LLM_FFN_EXPS_REGEX in llama.cpp's common.h
+        String experts = "\\.ffn_(up|down|gate|gate_up)_(ch|)exps";
+        if (config.isCpuMoe()) return experts;
+        if (config.getCpuMoeLayers() == 0) return null;
+        return IntStream.range(0, config.getCpuMoeLayers())
+                .mapToObj(Integer::toString)
+                .collect(Collectors.joining("|", "blk\\.(", ")" + experts));
     }
     
     /**
