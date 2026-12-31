@@ -101,7 +101,7 @@ jobs:
           mkdir own-build
           curl -sSfL -o "llama-${{ matrix.file }}" "https://github.com/ggml-org/llama.cpp/releases/download/${{ matrix.build }}/llama-${{ matrix.build }}-${{ matrix.file }}"
           case "${{ matrix.file }}" in
-            *.zip) unzip -q "llama-${{ matrix.file }}" -d own-build ;;
+            *.zip) python -m zipfile -e "llama-${{ matrix.file }}" own-build ;;
             *) tar xzf "llama-${{ matrix.file }}" -C own-build --strip-components=1 ;;
           esac
       - uses: actions/download-artifact@v8
