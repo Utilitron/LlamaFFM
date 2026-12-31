@@ -103,7 +103,7 @@ The jar includes llama.cpp's own libraries, from build b13741:
 | Linux x64 | CPU, Vulkan | CPU |
 | Linux arm64 | CPU, Vulkan | CPU |
 | Windows x64 | CPU, Vulkan | CPU |
-| Windows arm64 | CPU | Not yet |
+| Windows arm64 | CPU | CPU |
 | macOS, Apple silicon | CPU, Metal | CPU |
 
 - Linux needs `libgomp1`, and glibc 2.34 or later on x64 or 2.38 or later on arm64.
