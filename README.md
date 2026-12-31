@@ -16,7 +16,9 @@ try (var llm = new LlmService()) {
 }
 ```
 
-<!-- TODO before announcing 1.1.0: a short recording of the quick start running. -->
+![The quick start running: a short Java file loads a model and streams an answer](docs/quickstart.gif)
+
+*The [quick start](#quick-start) at real speed, on 4 CPU cores without a GPU.*
 
 - **Chat** with streaming, using the chat template inside the model file
 - **Embeddings** for search and RAG
@@ -57,7 +59,7 @@ public class Chat {
             String model = llm.loadModel("qwen2.5-1.5b-instruct-q4_k_m.gguf");
             var chat = List.of(
                 new ChatMessage(MessageRole.SYSTEM, "You are a helpful assistant."),
-                new ChatMessage(MessageRole.USER, "Explain Project Panama in one sentence.")
+                new ChatMessage(MessageRole.USER, "Explain in one sentence why the sky is blue.")
             );
             llm.generateStreaming(model, chat, SamplerConfig.balanced(), System.out::print);
         }
