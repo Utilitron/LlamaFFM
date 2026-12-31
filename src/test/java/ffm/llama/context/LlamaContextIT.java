@@ -96,6 +96,11 @@ class LlamaContextIT extends IntegrationTestBase {
     @DisplayName("Should create a context with every cache type")
     void shouldSupportEveryCacheType() {
         for (KVCacheType type : KVCacheType.values()) {
+            if (type == KVCacheType.F8_E4M3 && LlamaBindings.typeName(type.getNativeId()).equals("none")) {
+                ModelConfig fp8 = ModelConfig.Builder.create().contextSize(128).cacheType(type).build();
+                assertThrows(IllegalArgumentException.class, () -> new LlamaContext(sharedModel, fp8), "older than b12000");
+                continue;
+            }
             assertEquals(type.getLlamaCppName(), LlamaBindings.typeName(type.getNativeId()));
             ModelConfig typed = ModelConfig.Builder.create().contextSize(128).flashAttention(true).cacheType(type).build();
             assertDoesNotThrow(() -> new LlamaContext(sharedModel, typed).close(), type.name());

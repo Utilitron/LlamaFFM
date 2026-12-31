@@ -2,6 +2,7 @@ package ffm.llama.model;
 
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.config.ModelConfig;
+import ffm.llama.enums.LazyMode;
 import ffm.llama.enums.LoadMode;
 import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.utils.ControlTokenGuard;
@@ -112,6 +113,7 @@ public class LlamaModel implements AutoCloseable {
 
         } catch (Throwable t) {
             try { modelArena.close(); } catch (Exception ignored) {}
+            if (t instanceof UnsupportedOperationException unsupported) throw unsupported;
             throw new RuntimeException("Failed to load model", t);
         }
     }
@@ -129,7 +131,12 @@ public class LlamaModel implements AutoCloseable {
             
             // Set load mode: mmap (memory-mapped file I/O for SSD offloading) and mlock (prevent swapping)
             LlamaBindings.MODEL_LOAD_MODE.set(modelParams, 0L, loadMode.getValue());
-            LlamaBindings.MODEL_LAZY_MODE.set(modelParams, 0L, config.getLazyMode().getValue());
+            // Builds without lazy mode always read everything while loading, which is what OFF asks for
+            boolean alreadyOff = config.getLazyMode() == LazyMode.OFF
+                    && !LlamaBindings.hasField(LlamaBindings.MODEL_PARAMS_LAYOUT, "lazy_mode");
+            if (config.getLazyMode() != LazyMode.AUTO && !alreadyOff) {
+                LlamaBindings.MODEL_LAZY_MODE.set(modelParams, 0L, config.getLazyMode().getValue());
+            }
             LlamaBindings.MODEL_CHECK_TENSORS.set(modelParams, 0L, (byte) (config.isCheckTensors() ? 1 : 0));
             LlamaBindings.MODEL_USE_EXTRA_BUFTS.set(modelParams, 0L, (byte) (config.isRepackWeights() ? 1 : 0));
             LlamaBindings.MODEL_NO_HOST.set(modelParams, 0L, (byte) (config.isHostBuffers() ? 0 : 1));
@@ -150,6 +157,8 @@ public class LlamaModel implements AutoCloseable {
                 LlamaBindings.MODEL_TENSOR_BUFT_OVERRIDES.set(modelParams, 0L, overrides);
             }
             
+        } catch (UnsupportedOperationException e) {
+            throw e;
         } catch (Throwable t) {
             throw new RuntimeException("Failed to apply model config to model params", t);
         }
@@ -428,7 +437,7 @@ public class LlamaModel implements AutoCloseable {
                     (int) LlamaBindings.llama_model_n_head.invoke(modelPtr),
                     (int) LlamaBindings.llama_model_n_head_kv.invoke(modelPtr),
                     (int) LlamaBindings.llama_model_n_swa.invoke(modelPtr),
-                    (int) LlamaBindings.llama_model_n_layer_swa.invoke(modelPtr),
+                    LlamaBindings.has("llama_model_n_layer_swa") ? (int) LlamaBindings.llama_model_n_layer_swa.invoke(modelPtr) : -1,
                     (int) LlamaBindings.llama_model_n_layer_nextn.invoke(modelPtr),
                     (float) LlamaBindings.llama_model_rope_freq_scale_train.invoke(modelPtr));
         } catch (Throwable t) {

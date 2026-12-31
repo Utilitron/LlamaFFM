@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class LlmServiceIT extends IntegrationTestBase {
     
@@ -118,6 +119,8 @@ class LlmServiceIT extends IntegrationTestBase {
         @Test
         @DisplayName("Should generate with an FP8 cache without flash attention")
         void shouldGenerateWithFp8Cache() {
+            LlamaBindings.init();
+            assumeFalse("none".equals(LlamaBindings.typeName(KVCacheType.F8_E4M3.getNativeId())), "llama.cpp is older than b12000");
             ModelConfig config = config().cacheType(KVCacheType.F8_E4M3).build();
             try (LlamaModel model = new LlamaModel(modelPath, config);
                  LlamaContext context = new LlamaContext(model);
