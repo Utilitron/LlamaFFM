@@ -36,3 +36,10 @@ build/
 
 ### Mac OS ###
 .DS_Store
+
+### llama.cpp libraries, see native/fetch.py ###
+native/libs/
+__pycache__/
+
+### Models for the integration tests ###
+*.gguf
