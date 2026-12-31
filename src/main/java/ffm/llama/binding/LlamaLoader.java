@@ -1,5 +1,17 @@
 package ffm.llama.binding;
 
+import java.io.File;
+import java.io.IOException;
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SymbolLookup;
+import java.lang.foreign.ValueLayout;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Optional;
+
 /**
  * Probe‑safe loader for the native <code>llama</code> shared library.
  * <p>
@@ -9,14 +21,19 @@ package ffm.llama.binding;
  * JVM‑crashing {@link UnsatisfiedLinkError} (the error will still be
  * thrown, but only inside {@code load()} itself and after the class
  * has been fully initialised).
- * <p>Environment variables:
- * <ul>
- *   <li>{@value #LLAMA_LIB_PATH_ENV} – absolute path to the native
- *       library file (e.g., <code>/opt/llama/libllama.so</code>).
- *       If set, {@code System.load(path)} is used; otherwise
- *       {@code System.loadLibrary("llama")} relies on the standard
+ * <p>The first of these that exists is used:
+ * <ol>
+ *   <li>The file that the environment variable <code>LLAMA_LIB_PATH</code>
+ *       names (e.g., <code>/opt/llama/libllama.so</code>).</li>
+ *   <li>The library inside the LlamaFFM jar, if it has one for this
+ *       platform. It is unpacked into the user's cache directory, or into
+ *       the one that the system property <code>llamaffm.native.dir</code>
+ *       names.</li>
+ *   <li>{@code System.loadLibrary("llama")}, which searches the standard
  *       <code>java.library.path</code>.</li>
- * </ul>
+ * </ol>
+ * llama.cpp can keep its CPU and GPU code in separate files, as its own
+ * releases do. {@link LlamaBindings} loads those from the directory of the library.
  *
  * <p>Thread‑safety: all public methods are either atomic read‑only or
  * {@code synchronized} so that initialisation happens exactly once.
@@ -25,6 +42,7 @@ public final class LlamaLoader {
     private static volatile boolean loaded = false;
     private static volatile boolean attempted = false;
     private static UnsatisfiedLinkError loadException = null;
+    private static Path directory = null;
     
     private LlamaLoader() {}
     
@@ -41,17 +59,97 @@ public final class LlamaLoader {
         }
         attempted = true;
         try {
-            String path = System.getenv("LLAMA_LIB_PATH");
-            if (path != null) {
-                System.load(path);
-            } else {
-                System.loadLibrary("llama");
-            }
+            directory = loadLibrary();
             loaded = true;
         } catch (UnsatisfiedLinkError e) {
             loadException = e;
             throw e;
         }
+    }
+    
+    /** @return the directory of the library, or null if it is not known */
+    private static Path loadLibrary() {
+        String path = System.getenv("LLAMA_LIB_PATH");
+        if (path != null) {
+            System.load(path);
+            return directoryOf(Path.of(path));
+        }
+        
+        UnsatisfiedLinkError bundledError = null;
+        String resources = NativeLibrary.resourceDirectory(NativeLibrary.platform());
+        if (NativeLibrary.isBundled(resources)) {
+            try {
+                Path last = null;
+                for (Path library : NativeLibrary.unpack(resources)) {
+                    System.load(library.toString());
+                    last = library;
+                }
+                return directoryOf(last);
+            } catch (IOException | UnsatisfiedLinkError e) {
+                bundledError = new UnsatisfiedLinkError("Cannot use the llama.cpp library in the LlamaFFM jar: " + e.getMessage()
+                        + ". Install what is missing (see the README), or set LLAMA_LIB_PATH to your own build.");
+                bundledError.initCause(e);
+            }
+        }
+        
+        try {
+            System.loadLibrary("llama");
+        } catch (UnsatisfiedLinkError e) {
+            if (bundledError != null) throw bundledError;
+            UnsatisfiedLinkError error = new UnsatisfiedLinkError("This LlamaFFM jar has no llama.cpp library for "
+                    + NativeLibrary.platform() + ", and none was found: " + e.getMessage()
+                    + ". Set LLAMA_LIB_PATH to the path of your own build.");
+            error.initCause(e);
+            throw error;
+        }
+        for (String entry : System.getProperty("java.library.path", "").split(File.pathSeparator)) {
+            Path library = Path.of(entry, System.mapLibraryName("llama"));
+            if (Files.exists(library)) return directoryOf(library);
+        }
+        return null;
+    }
+    
+    private static Path directoryOf(Path library) {
+        try {
+            return library.toRealPath().getParent();
+        } catch (IOException e) {
+            return library.toAbsolutePath().getParent();
+        }
+    }
+    
+    /**
+     * Loads the CPU and GPU backends if they are separate files. On its own, llama.cpp only looks for them
+     * in the working directory and next to the java executable. {@link LlamaBindings} calls this once its
+     * logger is in place, because llama.cpp reports every backend it loads.
+     */
+    static synchronized void loadBackends() {
+        if (directory == null) return;
+        Optional<MemorySegment> count = findInGgml("ggml_backend_reg_count");
+        Optional<MemorySegment> loadAll = findInGgml("ggml_backend_load_all_from_path");
+        if (count.isEmpty() || loadAll.isEmpty()) return;
+        
+        Linker linker = Linker.nativeLinker();
+        try (Arena arena = Arena.ofConfined()) {
+            // Above 0 if the backends are part of the library
+            long registered = (long) linker.downcallHandle(count.get(),
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG)).invokeExact();
+            if (registered > 0) return;
+            linker.downcallHandle(loadAll.get(), FunctionDescriptor.ofVoid(ValueLayout.ADDRESS))
+                    .invokeExact(arena.allocateFrom(directory.toString()));
+        } catch (Throwable t) {
+            throw new IllegalStateException("Failed to load the llama.cpp backends from " + directory, t);
+        }
+    }
+    
+    private static Optional<MemorySegment> findInGgml(String function) {
+        return SymbolLookup.loaderLookup().find(function).or(() -> {
+            try {
+                // Windows does not search the dependencies of llama.dll, but it has already loaded this one
+                return SymbolLookup.libraryLookup(System.mapLibraryName("ggml"), Arena.global()).find(function);
+            } catch (IllegalArgumentException e) {
+                return Optional.empty();
+            }
+        });
     }
     
     public static boolean isLoaded() { return loaded; }
