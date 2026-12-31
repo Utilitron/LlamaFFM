@@ -4,17 +4,28 @@ import ffm.llama.binding.LlamaBindings;
 import ffm.llama.context.LlamaContext;
 
 import java.lang.foreign.Arena;
+import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Sampler for token generation with configurable sampling strategies
- * Supports greedy, top-k, top-p, min-p, and temperature sampling
+ * Supports every sampler in llama.cpp's llama.h. They run in this order, and only those that are set are added:
+ * grammar, logit bias, repetition penalties, DRY, temperature, top-n-sigma, top-k, typical-p, top-p, min-p,
+ * infill, XTC, dynamic temperature, and last the one that picks the token: greedy, random, Mirostat or adaptive-p.
  */
 public class LlamaSampler implements AutoCloseable {
     
     private final MemorySegment samplerChain;
     private final MemorySegment vocabPtr;
+    private MemorySegment grammarSampler;
+    
+    /** Samplers that look at the tokens so far, including the prompt */
+    private final List<MemorySegment> historySamplers = new ArrayList<>();
     private final AtomicBoolean closed = new AtomicBoolean(false);
     
     /**
@@ -66,52 +77,218 @@ public class LlamaSampler implements AutoCloseable {
     private void buildSamplerChain(SamplerConfig config) throws Throwable {
         // The grammar goes first: top-k and top-p could otherwise remove every token it allows
         if (config.grammar != null) {
-            if (vocabPtr == null) throw new IllegalArgumentException("A grammar needs the model's vocabulary");
-            try (Arena arena = Arena.ofConfined()) {
-                MemorySegment root = arena.allocateFrom(config.grammar.rootRule());
-                MemorySegment gbnf = arena.allocateFrom(config.grammar.gbnf());
-                
-                // Initialize the grammar sampler
-                MemorySegment gSampler = (MemorySegment) LlamaBindings.llama_sampler_init_grammar.invoke(vocabPtr, gbnf, root);
-                if (gSampler.equals(MemorySegment.NULL)) {
-                    throw new IllegalArgumentException("Invalid grammar: " + config.grammar.gbnf());
-                }
-                
-                LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, gSampler);
-            }
+            requireVocab("A grammar");
+            grammarSampler = add(createGrammarSampler(config.grammar));
         }
         
-        // Apply temperature (if not 1.0)
-        if (Math.abs(config.temperature - 1.0f) > 0.01f) {
-            MemorySegment tempSampler = (MemorySegment) LlamaBindings.llama_sampler_init_temp.invoke(config.temperature);
-            LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, tempSampler);
+        addLogitBias(config);
+        
+        // Mirostat replaces the samplers that narrow down the choice, as in llama.cpp's own programs
+        if (config.mirostat != null) {
+            addTemperature(config.temperature);
+            Mirostat mirostat = config.mirostat;
+            if (mirostat.version() == 1) {
+                requireVocab("Mirostat 1");
+                add(LlamaBindings.llama_sampler_init_mirostat.invoke(vocabSize(), config.seed, mirostat.tau(), mirostat.eta(), 100));
+            } else {
+                add(LlamaBindings.llama_sampler_init_mirostat_v2.invoke(config.seed, mirostat.tau(), mirostat.eta()));
+            }
+            return;
+        }
+        
+        if (config.penalties != null) {
+            requireVocab("A repetition penalty");
+            Penalties penalties = config.penalties;
+            historySamplers.add(add(LlamaBindings.llama_sampler_init_penalties.invoke(
+                    vocabSize(), penalties.lastN(), penalties.repeat(), penalties.frequency(), penalties.presence())));
+        }
+        
+        if (config.dry != null) {
+            requireVocab("DRY");
+            historySamplers.add(add(createDrySampler(config.dry)));
+        }
+        
+        // Dynamic temperature is set from the candidates that are left, so it runs after the filters
+        if (config.dynamicTemperature == null) addTemperature(config.temperature);
+        
+        if (config.topNSigma > 0.0f) {
+            add(LlamaBindings.llama_sampler_init_top_n_sigma.invoke(config.topNSigma));
         }
         
         // Apply top-k filtering
         if (config.topK > 0) {
-            MemorySegment topKSampler = (MemorySegment) LlamaBindings.llama_sampler_init_top_k.invoke(config.topK);
-            LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, topKSampler);
+            add(LlamaBindings.llama_sampler_init_top_k.invoke(config.topK));
+        }
+        
+        if (config.typicalP < 1.0f) {
+            add(LlamaBindings.llama_sampler_init_typical.invoke(config.typicalP, 1L));
         }
         
         // Apply top-p (nucleus) sampling
         if (config.topP < 1.0f) {
-            MemorySegment topPSampler = (MemorySegment) LlamaBindings.llama_sampler_init_top_p.invoke(config.topP, 1L);
-            LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, topPSampler);
+            add(LlamaBindings.llama_sampler_init_top_p.invoke(config.topP, 1L));
         }
         
         // Apply min-p sampling
         if (config.minP > 0.0f) {
-            MemorySegment minPSampler = (MemorySegment) LlamaBindings.llama_sampler_init_min_p.invoke(config.minP, 1L);
-            LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, minPSampler);
+            add(LlamaBindings.llama_sampler_init_min_p.invoke(config.minP, 1L));
         }
         
-        // Final sampler - greedy or random
-        if (config.greedy) {
-            MemorySegment greedySampler = (MemorySegment) LlamaBindings.llama_sampler_init_greedy.invoke();
-            LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, greedySampler);
+        if (config.infill) {
+            requireVocab("Infill");
+            add(LlamaBindings.llama_sampler_init_infill.invoke(vocabPtr));
+        }
+        
+        if (config.xtc != null) {
+            add(LlamaBindings.llama_sampler_init_xtc.invoke(config.xtc.probability(), config.xtc.threshold(), 1L, config.seed));
+        }
+        
+        if (config.dynamicTemperature != null) {
+            DynamicTemperature dynamic = config.dynamicTemperature;
+            add(LlamaBindings.llama_sampler_init_temp_ext.invoke(config.temperature, dynamic.range(), dynamic.exponent()));
+        }
+        
+        // Final sampler - the one that picks the token
+        if (config.adaptiveP != null) {
+            add(LlamaBindings.llama_sampler_init_adaptive_p.invoke(config.adaptiveP.target(), config.adaptiveP.decay(), config.seed));
+        } else if (config.greedy) {
+            add(LlamaBindings.llama_sampler_init_greedy.invoke());
         } else {
-            MemorySegment distSampler = (MemorySegment) LlamaBindings.llama_sampler_init_dist.invoke(config.seed);
-            LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, distSampler);
+            add(LlamaBindings.llama_sampler_init_dist.invoke(config.seed));
+        }
+    }
+    
+    /**
+     * Add a sampler to the chain, which then owns it
+     */
+    private MemorySegment add(Object created) throws Throwable {
+        MemorySegment sampler = (MemorySegment) created;
+        if (sampler.equals(MemorySegment.NULL)) throw new IllegalStateException("llama.cpp could not create a sampler");
+        LlamaBindings.llama_sampler_chain_add.invoke(samplerChain, sampler);
+        return sampler;
+    }
+    
+    private void addTemperature(float temperature) throws Throwable {
+        // Apply temperature (if not 1.0)
+        if (Math.abs(temperature - 1.0f) > 0.01f) add(LlamaBindings.llama_sampler_init_temp.invoke(temperature));
+    }
+    
+    private MemorySegment createGrammarSampler(LlamaGrammar grammar) throws Throwable {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment root = arena.allocateFrom(grammar.rootRule());
+            MemorySegment gbnf = arena.allocateFrom(grammar.gbnf());
+            
+            MemorySegment sampler;
+            if (grammar.isLazy()) {
+                List<String> patterns = grammar.triggerWords().stream().map(LlamaSampler::escapeRegex).toList();
+                int[] tokens = grammar.triggerTokens().stream().mapToInt(Integer::intValue).toArray();
+                sampler = (MemorySegment) LlamaBindings.llama_sampler_init_grammar_lazy_patterns.invoke(vocabPtr, gbnf, root,
+                        stringArray(arena, patterns), (long) patterns.size(),
+                        arena.allocateFrom(ValueLayout.JAVA_INT, tokens), (long) tokens.length);
+            } else {
+                sampler = (MemorySegment) LlamaBindings.llama_sampler_init_grammar.invoke(vocabPtr, gbnf, root);
+            }
+            if (sampler.equals(MemorySegment.NULL)) {
+                throw new IllegalArgumentException("Invalid grammar: " + grammar.gbnf());
+            }
+            return sampler;
+        }
+    }
+    
+    private Object createDrySampler(Dry dry) throws Throwable {
+        try (Arena arena = Arena.ofConfined()) {
+            return LlamaBindings.llama_sampler_init_dry.invoke(vocabPtr, dry.multiplier(), dry.base(), dry.allowedLength(),
+                    dry.lastN(), stringArray(arena, dry.sequenceBreakers()), (long) dry.sequenceBreakers().size());
+        }
+    }
+    
+    /**
+     * Add the configured biases, and suppress the tokens that the model says must never be generated
+     */
+    private void addLogitBias(SamplerConfig config) throws Throwable {
+        if (!config.logitBias.isEmpty()) requireVocab("A logit bias");
+        if (vocabPtr == null) return;
+        
+        int vocabSize = vocabSize();
+        for (Map.Entry<Integer, Float> entry : config.logitBias.entrySet()) {
+            int token = entry.getKey();
+            if (token < 0 || token >= vocabSize) throw new IllegalArgumentException("Invalid token ID: " + token);
+            if (config.grammar != null && entry.getValue() == Float.NEGATIVE_INFINITY
+                    && (boolean) LlamaBindings.llama_vocab_is_eog.invoke(vocabPtr, token)) {
+                throw new IllegalArgumentException("A token that ends generation cannot be banned when a grammar is set: " + token);
+            }
+        }
+        
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment count = arena.allocate(ValueLayout.JAVA_INT);
+            MemorySegment suppressed = (MemorySegment) LlamaBindings.llama_vocab_get_suppress_tokens.invoke(vocabPtr, count);
+            int nSuppressed = suppressed.equals(MemorySegment.NULL) ? 0 : count.get(ValueLayout.JAVA_INT, 0);
+            int total = config.logitBias.size() + nSuppressed;
+            if (total == 0) return;
+            
+            MemorySegment biases = arena.allocate(LlamaBindings.LOGIT_BIAS_LAYOUT, total);
+            int i = 0;
+            for (Map.Entry<Integer, Float> entry : config.logitBias.entrySet()) {
+                setBias(biases, i++, entry.getKey(), entry.getValue());
+            }
+            MemorySegment tokens = suppressed.reinterpret((long) nSuppressed * Integer.BYTES);
+            for (int k = 0; k < nSuppressed; k++) {
+                setBias(biases, i++, tokens.getAtIndex(ValueLayout.JAVA_INT, k), Float.NEGATIVE_INFINITY);
+            }
+            add(LlamaBindings.llama_sampler_init_logit_bias.invoke(vocabSize, total, biases));
+        }
+    }
+    
+    private static void setBias(MemorySegment biases, int index, int token, float bias) {
+        MemoryLayout layout = LlamaBindings.LOGIT_BIAS_LAYOUT;
+        MemorySegment entry = biases.asSlice(index * layout.byteSize(), layout);
+        entry.set(ValueLayout.JAVA_INT, 0, token);
+        entry.set(ValueLayout.JAVA_FLOAT, Integer.BYTES, bias);
+    }
+    
+    private static MemorySegment stringArray(Arena arena, List<String> strings) {
+        MemorySegment array = arena.allocate(ValueLayout.ADDRESS, Math.max(1, strings.size()));
+        for (int i = 0; i < strings.size(); i++) array.setAtIndex(ValueLayout.ADDRESS, i, arena.allocateFrom(strings.get(i)));
+        return array;
+    }
+    
+    private static String escapeRegex(String text) {
+        return text.replaceAll("[.^$|()*+?\\[\\]{}\\\\]", "\\\\$0");
+    }
+    
+    private void requireVocab(String user) {
+        if (vocabPtr == null) throw new IllegalArgumentException(user + " needs the model's vocabulary");
+    }
+    
+    private int vocabSize() throws Throwable {
+        return (int) LlamaBindings.llama_vocab_n_tokens.invoke(vocabPtr);
+    }
+    
+    /**
+     * Tell the repetition penalties and DRY about tokens that were not sampled, such as the prompt.
+     * {@link ffm.llama.session.GenerationSession} does this for each prefill.
+     */
+    public void acceptPrompt(int[] tokens) {
+        ensureNotClosed();
+        try {
+            for (MemorySegment sampler : historySamplers) {
+                for (int token : tokens) LlamaBindings.llama_sampler_accept.invoke(sampler, token);
+            }
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to pass the prompt to the sampler", t);
+        }
+    }
+    
+    /**
+     * Forget the tokens so far and restart the grammar, for a new text. The random numbers continue.
+     */
+    public void resetHistory() {
+        ensureNotClosed();
+        try {
+            if (grammarSampler != null) LlamaBindings.llama_sampler_reset.invoke(grammarSampler);
+            for (MemorySegment sampler : historySamplers) LlamaBindings.llama_sampler_reset.invoke(sampler);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to reset the sampler", t);
         }
     }
     
@@ -186,10 +363,150 @@ public class LlamaSampler implements AutoCloseable {
         }
     }
     
-    public record LlamaGrammar(String gbnf, String rootRule) {
+    /**
+     * A GBNF grammar that the output has to follow
+     *
+     * @param triggerWords  The grammar starts at the first of these texts in the output, which must be part of what it matches
+     * @param triggerTokens The grammar starts at the first of these tokens, which must be part of what it matches.
+     *                      Without any trigger, the grammar applies from the start
+     */
+    public record LlamaGrammar(String gbnf, String rootRule, List<String> triggerWords, List<Integer> triggerTokens) {
+        public LlamaGrammar {
+            triggerWords = List.copyOf(triggerWords);
+            triggerTokens = List.copyOf(triggerTokens);
+            // An empty text would be found everywhere
+            if (triggerWords.contains("")) throw new IllegalArgumentException("A trigger word must not be empty");
+        }
+        
+        public LlamaGrammar(String gbnf, String rootRule) {
+            this(gbnf, rootRule, List.of(), List.of());
+        }
+        
         public static LlamaGrammar of(String gbnf) {
             return new LlamaGrammar(gbnf, "root");
         }
+        
+        /**
+         * A grammar that applies only once one of the words appears, such as {@code <tool_call>}
+         */
+        public static LlamaGrammar startingAt(String gbnf, String... triggerWords) {
+            if (triggerWords.length == 0) throw new IllegalArgumentException("At least one trigger word is required");
+            return new LlamaGrammar(gbnf, "root", List.of(triggerWords), List.of());
+        }
+        
+        public boolean isLazy() {
+            return !triggerWords.isEmpty() || !triggerTokens.isEmpty();
+        }
+    }
+    
+    /**
+     * Penalties for tokens that already appeared
+     *
+     * @param lastN     Number of most recent tokens to look at
+     * @param repeat    Divides the likelihood score of repeated tokens (1.0 = off)
+     * @param frequency Subtracted once for each time the token appeared (0.0 = off)
+     * @param presence  Subtracted once if the token appeared at all (0.0 = off)
+     */
+    public record Penalties(int lastN, float repeat, float frequency, float presence) {
+        public Penalties {
+            require(lastN >= 0, "lastN must not be negative");
+            require(repeat > 0 && Float.isFinite(repeat) && Float.isFinite(1 / repeat), "repeat must be finite and greater than 0");
+            require(Float.isFinite(frequency), "frequency must be finite");
+            require(Float.isFinite(presence), "presence must be finite");
+        }
+        
+        /** Penalize repeats among the last 64 tokens */
+        public static Penalties repeat(float repeat) {
+            return new Penalties(64, repeat, 0.0f, 0.0f);
+        }
+    }
+    
+    /**
+     * DRY: penalizes tokens that would continue a sequence that already appeared
+     *
+     * @param multiplier       Strength of the penalty (0.0 = off)
+     * @param base             The penalty grows by this factor with each repeated token, at least 1.0
+     * @param allowedLength    Longest repeat that is not penalized
+     * @param lastN            Number of most recent tokens to look at
+     * @param sequenceBreakers Texts that end a repeated sequence. llama.cpp uses at most 64
+     */
+    public record Dry(float multiplier, float base, int allowedLength, int lastN, List<String> sequenceBreakers) {
+        public Dry {
+            require(Float.isFinite(multiplier) && multiplier >= 0, "multiplier must be finite and not negative");
+            require(Float.isFinite(base) && base >= 1, "base must be finite and at least 1.0");
+            require(allowedLength >= 0, "allowedLength must not be negative");
+            require(lastN >= 0, "lastN must not be negative");
+            sequenceBreakers = List.copyOf(sequenceBreakers);
+        }
+        
+        /** The other settings as in llama.cpp's own programs */
+        public static Dry of(float multiplier) {
+            return new Dry(multiplier, 1.75f, 2, 64, List.of("\n", ":", "\"", "*"));
+        }
+    }
+    
+    /**
+     * XTC: sometimes removes the most likely tokens, for more varied text
+     *
+     * @param probability Chance of removing tokens at each step
+     * @param threshold   Of the tokens at least this likely, all but the least likely are removed. Above 0.5 it does nothing
+     */
+    public record Xtc(float probability, float threshold) {
+        public Xtc {
+            require(probability >= 0 && probability <= 1, "probability must be between 0.0 and 1.0");
+            require(threshold >= 0 && threshold <= 1, "threshold must be between 0.0 and 1.0");
+        }
+    }
+    
+    /**
+     * Varies the temperature between {@code temperature - range} and {@code temperature + range}:
+     * lower when the model is sure of the next token, higher when it is not
+     *
+     * @param exponent How the model's uncertainty maps to the temperature (1.0 = evenly)
+     */
+    public record DynamicTemperature(float range, float exponent) {
+        public DynamicTemperature {
+            require(Float.isFinite(range) && range > 0, "range must be finite and greater than 0");
+            require(Float.isFinite(exponent), "exponent must be finite");
+        }
+    }
+    
+    /**
+     * Mirostat keeps the text at a chosen level of surprise. Of the other settings, only the temperature,
+     * logit bias, grammar and seed apply with it.
+     *
+     * @param version 1 or 2
+     * @param tau     Target surprise: lower is more focused
+     * @param eta     How fast it adjusts
+     */
+    public record Mirostat(int version, float tau, float eta) {
+        public Mirostat {
+            require(version == 1 || version == 2, "version must be 1 or 2");
+            require(Float.isFinite(tau) && tau >= 0, "tau must be finite and not negative");
+            require(Float.isFinite(eta), "eta must be finite");
+        }
+        
+        /** Mirostat 2 with llama.cpp's default settings */
+        public static Mirostat v2() {
+            return new Mirostat(2, 5.0f, 0.1f);
+        }
+    }
+    
+    /**
+     * Adaptive-p: picks tokens whose probability is, over time, near a target. llama.cpp recommends only min-p beside it.
+     *
+     * @param target Probability to aim for, from 0.0 to 1.0
+     * @param decay  How long earlier tokens count, from 0.0 to 0.99
+     */
+    public record AdaptiveP(float target, float decay) {
+        public AdaptiveP {
+            require(target >= 0 && target <= 1, "target must be between 0.0 and 1.0");
+            require(decay >= 0 && decay <= 0.99f, "decay must be between 0.0 and 0.99");
+        }
+    }
+    
+    private static void require(boolean valid, String message) {
+        if (!valid) throw new IllegalArgumentException(message);
     }
     
     /**
@@ -203,15 +520,49 @@ public class LlamaSampler implements AutoCloseable {
         public final LlamaGrammar grammar;
         public final boolean greedy;
         public final int seed;
+        /** Locally typical sampling (1.0 = off) */
+        public final float typicalP;
+        /** Keeps tokens within this many standard deviations of the best one (0.0 or less = off) */
+        public final float topNSigma;
+        /** For fill-in-the-middle prompts, after top-k and top-p */
+        public final boolean infill;
+        /** Added to the score of each token ID. Negative infinity bans the token */
+        public final Map<Integer, Float> logitBias;
+        // These are null when off
+        public final Penalties penalties;
+        public final Dry dry;
+        public final Xtc xtc;
+        public final DynamicTemperature dynamicTemperature;
+        public final Mirostat mirostat;
+        public final AdaptiveP adaptiveP;
         
         public SamplerConfig(float temperature, int topK, float topP, float minP, LlamaGrammar grammar, boolean greedy, int seed) {
-            this.temperature = temperature;
-            this.topK = topK;
-            this.topP = topP;
-            this.minP = minP;
-            this.grammar = grammar;
-            this.greedy = greedy;
-            this.seed = seed;
+            this(new Builder().temperature(temperature).topK(topK).topP(topP).minP(minP).grammar(grammar).greedy(greedy).seed(seed));
+        }
+        
+        private SamplerConfig(Builder builder) {
+            this.temperature = builder.temperature;
+            this.topK = builder.topK;
+            this.topP = builder.topP;
+            this.minP = builder.minP;
+            this.grammar = builder.grammar;
+            this.greedy = builder.greedy;
+            this.seed = builder.seed;
+            this.typicalP = builder.typicalP;
+            this.topNSigma = builder.topNSigma;
+            this.infill = builder.infill;
+            this.logitBias = builder.logitBias;
+            this.penalties = builder.penalties;
+            this.dry = builder.dry;
+            this.xtc = builder.xtc;
+            this.dynamicTemperature = builder.dynamicTemperature;
+            this.mirostat = builder.mirostat;
+            this.adaptiveP = builder.adaptiveP;
+            
+            // Each of these picks the token, so only one can be used
+            if ((greedy ? 1 : 0) + (mirostat != null ? 1 : 0) + (adaptiveP != null ? 1 : 0) > 1) {
+                throw new IllegalArgumentException("Choose only one of greedy, Mirostat and adaptive-p");
+            }
         }
         
         /**
@@ -269,6 +620,16 @@ public class LlamaSampler implements AutoCloseable {
             private boolean greedy = false;
             private LlamaGrammar grammar = null;
             private int seed = (int) System.currentTimeMillis();
+            private float typicalP = 1.0f;
+            private float topNSigma = 0.0f;
+            private boolean infill = false;
+            private Map<Integer, Float> logitBias = Map.of();
+            private Penalties penalties = null;
+            private Dry dry = null;
+            private Xtc xtc = null;
+            private DynamicTemperature dynamicTemperature = null;
+            private Mirostat mirostat = null;
+            private AdaptiveP adaptiveP = null;
             
             public Builder temperature(float temperature) {
                 this.temperature = temperature;
@@ -305,8 +666,58 @@ public class LlamaSampler implements AutoCloseable {
                 return this;
             }
             
+            public Builder typicalP(float typicalP) {
+                this.typicalP = typicalP;
+                return this;
+            }
+            
+            public Builder topNSigma(float topNSigma) {
+                this.topNSigma = topNSigma;
+                return this;
+            }
+            
+            public Builder infill(boolean infill) {
+                this.infill = infill;
+                return this;
+            }
+            
+            public Builder logitBias(Map<Integer, Float> logitBias) {
+                this.logitBias = Map.copyOf(logitBias);
+                return this;
+            }
+            
+            public Builder penalties(Penalties penalties) {
+                this.penalties = penalties;
+                return this;
+            }
+            
+            public Builder dry(Dry dry) {
+                this.dry = dry;
+                return this;
+            }
+            
+            public Builder xtc(Xtc xtc) {
+                this.xtc = xtc;
+                return this;
+            }
+            
+            public Builder dynamicTemperature(DynamicTemperature dynamicTemperature) {
+                this.dynamicTemperature = dynamicTemperature;
+                return this;
+            }
+            
+            public Builder mirostat(Mirostat mirostat) {
+                this.mirostat = mirostat;
+                return this;
+            }
+            
+            public Builder adaptiveP(AdaptiveP adaptiveP) {
+                this.adaptiveP = adaptiveP;
+                return this;
+            }
+            
             public SamplerConfig build() {
-                return new SamplerConfig(temperature, topK, topP, minP, grammar, greedy, seed);
+                return new SamplerConfig(this);
             }
         }
     }
