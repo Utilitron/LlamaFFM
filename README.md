@@ -448,6 +448,17 @@ try (MultimodalProjector projector = new MultimodalProjector(model, "mmproj-Smol
 
 Each marker in the text is replaced by the next image or audio. The prompt has to follow the model's own chat format. `Media.fromFile` reads JPEG, PNG, GIF, BMP, TGA and PNM images, and WAV, MP3 and FLAC audio. `Media.fromRgb` and `Media.fromAudio` take pixels or samples instead. `MultimodalProjector.capabilities(path)` tells what a projector file can do without loading it.
 
+Some projectors speak, such as those of LFM3-Audio, Qwen3-TTS, Kokoro and Chatterbox. `SpeechSynthesizer` runs them as llama.cpp's `llama-tts` does:
+
+```java
+try (SpeechSynthesizer tts = new SpeechSynthesizer(projector, context)) {
+    Speech speech = tts.speak("Hello world", SpeechOptions.defaults().withVoice("male"));
+    Files.write(Path.of("hello.wav"), speech.toWav());
+}
+```
+
+`speak(text, options, piece -> ...)` hands over the audio as it is made. `SpeechSynthesizer.info(projector)` tells whether a projector can speak, its sample rate and its voices. `SpeechOptions` sets the language, the voice or a recording of a voice to copy, the sampling of the audio, and the speed and loudness for the models that take them.
+
 Models that read images with non-causal attention, such as Gemma 3, need a physical batch as large as an image's tokens. A model that places image tokens in two dimensions, such as Qwen2-VL, takes more positions than tokens, which `MediaPrompt.getPositionCount()` reports.
 
 ## Spring AI
