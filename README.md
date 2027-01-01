@@ -6,7 +6,7 @@
 [![Java 22+](https://img.shields.io/badge/Java-22%2B-blue)](https://openjdk.org/jeps/454)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-LlamaFFM calls the [llama.cpp](https://github.com/ggml-org/llama.cpp) library directly, inside your JVM, through Java's Foreign Function & Memory API (Project Panama). You bring your own llama.cpp build, and LlamaFFM adapts to it. The jar is pure Java with no dependencies.
+LlamaFFM calls the [llama.cpp](https://github.com/ggml-org/llama.cpp) library directly, inside your JVM, through Java's Foreign Function & Memory API (Project Panama). Point it to your llama.cpp library and load a model. The jar is pure Java with no dependencies.
 
 ```java
 try (var llm = new LlmService()) {
@@ -20,7 +20,7 @@ try (var llm = new LlmService()) {
 
 *The [quick start](#quick-start) at real speed, on 4 CPU cores without a GPU.*
 
-- **Your own llama.cpp:** CPU, CUDA, ROCm, Vulkan or Metal, a release or your own fork
+- **Any recent llama.cpp**, with the backend it was built for: CPU, CUDA, ROCm, Vulkan or Metal
 - **Chat** with streaming, using the chat template inside the model file
 - **Embeddings** for search and RAG
 - **JSON schemas and grammars** that force the output into a format
@@ -36,7 +36,7 @@ try (var llm = new LlmService()) {
 
 You need JDK 22 or later, and Git, CMake and a C++ compiler to build llama.cpp. These commands are for Linux.
 
-**1. Build llama.cpp**, or skip this step if you already have a build. [Any from August 2026 on](#your-llamacpp-build) works:
+**1. Build llama.cpp**, or skip this step if you already have a build. [Any from August 2026 on](#pointing-to-llamacpp) works:
 
 ```bash
 git clone --depth 1 https://github.com/ggml-org/llama.cpp
@@ -86,7 +86,7 @@ java --enable-native-access=ALL-UNNAMED -cp LlamaFFM-1.1.0.jar Chat.java
 
 ## Add It to Your Project
 
-LlamaFFM is on Maven Central. It does not include llama.cpp, so [bring your own build](#your-llamacpp-build).
+LlamaFFM is on Maven Central. llama.cpp is a [separate install](#pointing-to-llamacpp).
 
 ```xml
 <dependency>
@@ -106,16 +106,18 @@ cd LlamaFFM
 mvn clean install
 ```
 
-## Your llama.cpp Build
+## Pointing to llama.cpp
 
-Bring the llama.cpp build you want. LlamaFFM works with any from **b10398** (August 2026) on, whether you compiled it or downloaded it. Build b13741 is only the one we test every change with. Yours must be a shared library. Tell LlamaFFM where it is in one of two ways:
+Tell LlamaFFM where your llama.cpp library is in one of two ways:
 
 - Set `LLAMA_LIB_PATH` to the path of `libllama.so` (Linux), `libllama.dylib` (macOS) or `llama.dll` (Windows).
 - Put its directory on Java's library path, `java.library.path`.
 
+Any shared library build from **b10398** (August 2026) on works, compiled or downloaded. Build b13741 is the one we test every change with.
+
 To use a GPU, build llama.cpp for it and set `gpuLayers(99)` in `ModelConfig`.
 
-Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since the builds that LlamaFFM knows, which go up to b13876. LlamaFFM then reads the new structs from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build. The same goes for your own fork.
+Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since the builds that LlamaFFM knows, which go up to b13876. LlamaFFM then reads the new structs from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build. The same goes for forks.
 
 LlamaFFM is tested on the CPU on Linux, Windows (both x64 and arm64) and macOS (arm64), and with 12 llama.cpp releases on Linux. GPU builds are not tested yet. If you try one, please [open an issue](https://github.com/Utilitron/LlamaFFM/issues) and say how it went.
 
