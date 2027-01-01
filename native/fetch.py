@@ -26,19 +26,20 @@ LIBS = HERE / "libs"
 RELEASES = "https://github.com/ggml-org/llama.cpp/releases/download"
 
 # Platform: release file, libraries to load in this order, other files to include.
+# libmtmd, for images and audio, is loaded only when it is used.
 # A file is stored under the name that the other libraries ask for.
-LINUX = (["libggml-base.so.1", "libggml.so.1", "libllama.so.1"], ["libggml-cpu-*.so", "libggml-vulkan.so"])
+LINUX = (["libggml-base.so.1", "libggml.so.1", "libllama.so.1"], ["libggml-cpu-*.so", "libggml-vulkan.so", "libmtmd.so.?"])
 PLATFORMS = {
     "linux-x64": ("bin-ubuntu-vulkan-x64.tar.gz", *LINUX),
     "linux-arm64": ("bin-ubuntu-vulkan-arm64.tar.gz", *LINUX),
     "macos-arm64": ("bin-macos-arm64.tar.gz",
                     ["libggml-base.1.dylib", "libggml-cpu.1.dylib", "libggml-blas.1.dylib", "libggml-metal.1.dylib",
-                     "libggml-rpc.1.dylib", "libggml.1.dylib", "libllama.1.dylib"], []),
+                     "libggml-rpc.1.dylib", "libggml.1.dylib", "libllama.1.dylib"], ["libmtmd.?.dylib"]),
     # Windows does not look for dependencies next to a library, so libomp.dll is loaded explicitly too
     "windows-x64": ("bin-win-vulkan-x64.zip", ["libomp.dll", "ggml-base.dll", "ggml.dll", "llama.dll"],
-                    ["ggml-cpu-*.dll", "ggml-vulkan.dll"]),
+                    ["ggml-cpu-*.dll", "ggml-vulkan.dll", "mtmd.dll"]),
     "windows-arm64": ("bin-win-cpu-arm64.zip", ["libomp.dll", "ggml-base.dll", "ggml.dll", "llama.dll"],
-                      ["ggml-cpu.dll"]),
+                      ["ggml-cpu.dll", "mtmd.dll"]),
 }
 
 

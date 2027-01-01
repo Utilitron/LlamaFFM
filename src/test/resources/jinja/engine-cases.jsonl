@@ -1,0 +1,487 @@
+{"name": "trim_blocks removes newline after tag", "template": "{% if true %}\nhello\n{% endif %}\n", "vars": {}, "expect": "hello\n", "error": false}
+{"name": "lstrip_blocks removes leading whitespace", "template": "    {% if true %}\n    hello\n    {% endif %}\n", "vars": {}, "expect": "    hello\n", "error": false}
+{"name": "for loop with trim_blocks", "template": "{% for i in items %}\n{{ i }}\n{% endfor %}\n", "vars": {"items": [1, 2, 3]}, "expect": "1\n2\n3\n", "error": false}
+{"name": "explicit strip both", "template": "  {%- if true -%}  \nhello\n  {%- endif -%}  \n", "vars": {}, "expect": "hello", "error": false}
+{"name": "expression whitespace control", "template": "  {{- 'hello' -}}  \n", "vars": {}, "expect": "hello", "error": false}
+{"name": "inline block no newline", "template": "{% if true %}yes{% endif %}", "vars": {}, "expect": "yes", "error": false}
+{"name": "if true", "template": "{% if cond %}yes{% endif %}", "vars": {"cond": true}, "expect": "yes", "error": false}
+{"name": "if false", "template": "{% if cond %}yes{% endif %}", "vars": {"cond": false}, "expect": "", "error": false}
+{"name": "if else", "template": "{% if cond %}yes{% else %}no{% endif %}", "vars": {"cond": false}, "expect": "no", "error": false}
+{"name": "if elif else", "template": "{% if a %}A{% elif b %}B{% else %}C{% endif %}", "vars": {"a": false, "b": true}, "expect": "B", "error": false}
+{"name": "nested if", "template": "{% if outer %}{% if inner %}both{% endif %}{% endif %}", "vars": {"outer": true, "inner": true}, "expect": "both", "error": false}
+{"name": "comparison operators", "template": "{% if x > 5 %}big{% endif %}", "vars": {"x": 10}, "expect": "big", "error": false}
+{"name": "chained comparison", "template": "{{ 1 <= x <= 100 }},{{ 1 <= y <= 100 }},{{ 1 < 2 < 3 < 2 }},{{ 1 == 1 != 2 }},{{ 'a' in 'apple' == 'apple' }}", "vars": {"x": 42, "y": 500}, "expect": "True,False,False,True,True", "error": false}
+{"name": "chained comparison short circuit", "template": "{{ 2 < 1 < y }}", "vars": {}, "expect": "False", "error": false}
+{"name": "object comparison", "template": "{% if {0: 1, none: 2, 1.0: 3, '0': 4, true: 5} == {false: 1, none: 2, 1: 5, '0': 4} %}equal{% endif %}", "vars": {}, "expect": "equal", "error": false}
+{"name": "array comparison", "template": "{% if [0, 1.0, false] == [false, 1, 0.0] %}equal{% endif %}", "vars": {}, "expect": "equal", "error": false}
+{"name": "logical and", "template": "{% if a and b %}both{% endif %}", "vars": {"a": true, "b": true}, "expect": "both", "error": false}
+{"name": "logical or", "template": "{% if a or b %}either{% endif %}", "vars": {"a": false, "b": true}, "expect": "either", "error": false}
+{"name": "logical not", "template": "{% if not a %}negated{% endif %}", "vars": {"a": false}, "expect": "negated", "error": false}
+{"name": "in operator (element in array)", "template": "{% if 'x' in items %}found{% endif %}", "vars": {"items": ["x", "y"]}, "expect": "found", "error": false}
+{"name": "in operator (substring)", "template": "{% if 'bc' in 'abcd' %}found{% endif %}", "vars": {}, "expect": "found", "error": false}
+{"name": "in operator (object key)", "template": "{% if 'key' in obj %}found{% endif %}", "vars": {"obj": {"key": 1, "other": 2}}, "expect": "found", "error": false}
+{"name": "is defined", "template": "{% if x is defined %}yes{% else %}no{% endif %}", "vars": {"x": 1}, "expect": "yes", "error": false}
+{"name": "is not defined", "template": "{% if y is not defined %}yes{% else %}no{% endif %}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is undefined falsy", "template": "{{ 'yes' if not y else 'no' }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is undefined attribute falsy", "template": "{{ 'yes' if not y.x else 'no' }}", "vars": {"y": true}, "expect": "yes", "error": false}
+{"name": "is undefined key falsy", "template": "{{ 'yes' if not y['x'] else 'no' }}", "vars": {"y": [null]}, "expect": "yes", "error": false}
+{"name": "is empty array falsy", "template": "{{ 'yes' if not y else 'no' }}", "vars": {"y": []}, "expect": "yes", "error": false}
+{"name": "is empty object falsy", "template": "{{ 'yes' if not y else 'no' }}", "vars": {"y": {}}, "expect": "yes", "error": false}
+{"name": "is empty string falsy", "template": "{{ 'yes' if not y else 'no' }}", "vars": {"y": ""}, "expect": "yes", "error": false}
+{"name": "is 0 falsy", "template": "{{ 'yes' if not y else 'no' }}", "vars": {"y": 0}, "expect": "yes", "error": false}
+{"name": "is 0.0 falsy", "template": "{{ 'yes' if not y else 'no' }}", "vars": {"y": 0.0}, "expect": "yes", "error": false}
+{"name": "is non-empty array truthy", "template": "{{ 'yes' if y else 'no' }}", "vars": {"y": [""]}, "expect": "yes", "error": false}
+{"name": "is non-empty object truthy", "template": "{{ 'yes' if y else 'no' }}", "vars": {"y": ["x", false]}, "expect": "yes", "error": false}
+{"name": "is non-empty string truthy", "template": "{{ 'yes' if y else 'no' }}", "vars": {"y": "0"}, "expect": "yes", "error": false}
+{"name": "is 1 truthy", "template": "{{ 'yes' if y else 'no' }}", "vars": {"y": 1}, "expect": "yes", "error": false}
+{"name": "is 1.0 truthy", "template": "{{ 'yes' if y else 'no' }}", "vars": {"y": 1.0}, "expect": "yes", "error": false}
+{"name": "function is truthy", "template": "{{ 'yes' if p['items'] else 'no' }}", "vars": {"p": {"type": "array"}}, "expect": "yes", "error": false}
+{"name": "subscript on a function is undefined", "template": "{% if p['items'] %}{{ p['items']['type'] is defined }}{% endif %}", "vars": {"p": {"type": "array"}}, "expect": "False", "error": false}
+{"name": "simple for", "template": "{% for i in items %}{{ i }}{% endfor %}", "vars": {"items": [1, 2, 3]}, "expect": "123", "error": false}
+{"name": "loop.index", "template": "{% for i in items %}{{ loop.index }}{% endfor %}", "vars": {"items": ["a", "b", "c"]}, "expect": "123", "error": false}
+{"name": "loop.index0", "template": "{% for i in items %}{{ loop.index0 }}{% endfor %}", "vars": {"items": ["a", "b", "c"]}, "expect": "012", "error": false}
+{"name": "loop.first and loop.last", "template": "{% for i in items %}{% if loop.first %}[{% endif %}{{ i }}{% if loop.last %}]{% endif %}{% endfor %}", "vars": {"items": [1, 2, 3]}, "expect": "[123]", "error": false}
+{"name": "loop.length", "template": "{% for i in items %}{{ loop.length }}{% endfor %}", "vars": {"items": ["a", "b"]}, "expect": "22", "error": false}
+{"name": "for over string", "template": "{% for c in 'abc' %}{{ c }}{% endfor %}", "vars": {}, "expect": "abc", "error": false}
+{"name": "for over string with loop metadata", "template": "{% for c in 'abc' %}{{ loop.index }}{{ loop.length }}{% endfor %}", "vars": {}, "expect": "132333", "error": false}
+{"name": "for over empty string", "template": "{% for c in '' %}{{ c }}{% else %}empty{% endfor %}", "vars": {}, "expect": "empty", "error": false}
+{"name": "for over multipart string", "template": "{% for c in a + 'bc' %}{{ c }}{% endfor %}", "vars": {"a": "a"}, "expect": "abc", "error": false}
+{"name": "for over string: loop.length and loop.last", "template": "{% for c in 'abcd' %}{{ loop.length }}{% if loop.last %}!{% endif %}{% endfor %}", "vars": {}, "expect": "4444!", "error": false}
+{"name": "for over string: loop.first and revindex", "template": "{% for c in 'abc' %}{{ loop.first }}{{ loop.revindex }}{% endfor %}", "vars": {}, "expect": "True3False2False1", "error": false}
+{"name": "for over multibyte string iterates bytes", "template": "{% for c in 'é' %}{{ loop.length }}{% endfor %}", "vars": {}, "expect": "22", "error": false}
+{"name": "for over string: nested loops", "template": "{% for a in 'ab' %}{% for b in '12' %}{{ a }}{{ b }}{{ loop.index }}{% endfor %}{% endfor %}", "vars": {}, "expect": "a11a22b11b22", "error": false}
+{"name": "for over string with filter recomputes length", "template": "{% for c in 'abc' if c != 'b' %}{{ c }}{{ loop.length }}{% endfor %}", "vars": {}, "expect": "a2c2", "error": false}
+{"name": "for over dict items", "template": "{% for k, v in data.items() %}{{ k }}={{ v }} {% endfor %}", "vars": {"data": {"x": 1, "y": 2}}, "expect": "x=1 y=2 ", "error": false}
+{"name": "for else empty", "template": "{% for i in items %}{{ i }}{% else %}empty{% endfor %}", "vars": {"items": []}, "expect": "empty", "error": false}
+{"name": "for undefined empty", "template": "{% for i in items %}{{ i }}{% else %}empty{% endfor %}", "vars": {}, "expect": "empty", "error": false}
+{"name": "nested for", "template": "{% for i in a %}{% for j in b %}{{ i }}{{ j }}{% endfor %}{% endfor %}", "vars": {"a": [1, 2], "b": ["x", "y"]}, "expect": "1x1y2x2y", "error": false}
+{"name": "loop assignments do not persist between iterations", "template": "{% for i in [1, 2] %}{% if i == 1 %}{% set x = 7 %}{% endif %}{{ x is defined }};{% endfor %}", "vars": {}, "expect": "True;False;", "error": false}
+{"name": "loop assignments shadow outer variables", "template": "{% set x = 9 %}{% for i in [1, 2] %}{% if i == 1 %}{% set x = 7 %}{% endif %}{{ x }};{% endfor %}{{ x }}", "vars": {}, "expect": "7;9;9", "error": false}
+{"name": "nested loop assignments do not persist between iterations", "template": "{% for i in [1, 2] %}{% for j in [1, 2] %}{% if j == 1 %}{% set x = i %}{% endif %}{{ x is defined }};{% endfor %}{% endfor %}", "vars": {}, "expect": "True;False;True;False;", "error": false}
+{"name": "reasoning is local to each message", "template": "{% for m in messages %}{% if m.reasoning_content is string %}{% set reasoning_content = m.reasoning_content %}{% elif '</think>' in m.content %}{% set reasoning_content = m.content.split('</think>')[0].split('<think>')[-1] %}{% endif %}[{{ reasoning_content is defined }}:{{ reasoning_content if reasoning_content is defined else '' }}]{% endfor %}", "vars": {"messages": [{"reasoning_content": "first", "content": "answer"}, {"content": "answer"}, {"reasoning_content": null, "content": "answer"}, {"reasoning_content": 1, "content": "answer"}, {"reasoning_content": "", "content": "answer"}, {"content": "<think>embedded</think>answer"}, {"content": "answer"}]}, "expect": "[True:first][False:][False:][False:][True:][True:embedded][False:]", "error": false}
+{"name": "for with range", "template": "{% for i in range(3) %}{{ i }}{% endfor %}", "vars": {}, "expect": "012", "error": false}
+{"name": "simple variable", "template": "{{ x }}", "vars": {"x": 42}, "expect": "42", "error": false}
+{"name": "none in object", "template": "{{ x in {'low': 1, 'high': 2} }}", "vars": {"x": null}, "expect": "False", "error": false}
+{"name": "none not in object", "template": "{{ x not in {'low': 1, 'high': 2} }}", "vars": {"x": null}, "expect": "True", "error": false}
+{"name": "none in array", "template": "{{ x in [1, none, 3] }}", "vars": {"x": null}, "expect": "True", "error": false}
+{"name": "array in array", "template": "{{ x in ['number', 'integer'] }}|{{ x not in ['number', 'integer'] }}|{{ [1] in [[1], [2]] }}", "vars": {"x": ["string", "null"]}, "expect": "False|True|True", "error": false}
+{"name": "dot notation", "template": "{{ user.name }}", "vars": {"user": {"name": "Bob"}}, "expect": "Bob", "error": false}
+{"name": "dot notation (integer property)", "template": "{{ {10: 'Bob'}.10 }}", "vars": {}, "expect": "Bob", "error": false}
+{"name": "dot notation (array index)", "template": "{{ user.10 }}", "vars": {"user": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"]}, "expect": "k", "error": false}
+{"name": "dot notation (nested index)", "template": "{{ user.1.0 }}", "vars": {"user": [["a", "b"], ["c", "d"]]}, "expect": "c", "error": false}
+{"name": "negative float (not dot notation)", "template": "{{ -1.0 }}", "vars": {}, "expect": "-1.0", "error": false}
+{"name": "bracket notation", "template": "{{ user['name'] }}", "vars": {"user": {"name": "Bob"}}, "expect": "Bob", "error": false}
+{"name": "empty computed member defaults to undefined", "template": "{{ a[]|default('fallback') }}", "vars": {"a": {"name": "Bob"}}, "expect": "fallback", "error": false}
+{"name": "empty computed member is undefined", "template": "{{ a[] is undefined }}", "vars": {"a": {"name": "Bob"}}, "expect": "True", "error": false}
+{"name": "undefined computed member is undefined", "template": "{{ a[undefined] is undefined }}", "vars": {"a": {"name": "Bob"}}, "expect": "True", "error": false}
+{"name": "array access", "template": "{{ items[1] }}", "vars": {"items": ["a", "b", "c"]}, "expect": "b", "error": false}
+{"name": "array negative access", "template": "{{ items[-1] }}", "vars": {"items": ["a", "b", "c"]}, "expect": "c", "error": false}
+{"name": "array index boundaries", "template": "{% for items in arrays %}{% for i in indices %}{{ items[i] | default('_') }}|{% endfor %};{% endfor %}", "vars": {"arrays": [["a", "b", "c"], []], "indices": [-9223372036854775808, -4, -3, -1, 0, 2, 3, 9223372036854775807]}, "expect": "_|_|a|c|a|c|_|_|;_|_|_|_|_|_|_|_|;", "error": false}
+{"name": "array bool access", "template": "{{ items[true] }}", "vars": {"items": ["a", "b", "c"]}, "expect": "b", "error": false}
+{"name": "array non-index access", "template": "{{ items[1.0] is undefined }}", "vars": {"items": ["a", "b", "c"]}, "expect": "True", "error": false}
+{"name": "array slice", "template": "{{ items[1:-1]|string }}", "vars": {"items": ["a", "b", "c"]}, "expect": "['b']", "error": false}
+{"name": "array slice negative variable", "template": "{{ items[:-n]|string }}", "vars": {"items": ["a", "b", "c"], "n": 1}, "expect": "['a', 'b']", "error": false}
+{"name": "array slice negative variable indent", "template": "{{ indent[:-indent_factor] }}", "vars": {"indent": "    ", "indent_factor": 2}, "expect": "  ", "error": false}
+{"name": "unary minus variable", "template": "{{ -n }}", "vars": {"n": 3}, "expect": "-3", "error": false}
+{"name": "unary plus variable", "template": "{{ +n }}", "vars": {"n": -3}, "expect": "-3", "error": false}
+{"name": "unary plus float", "template": "{{ +x }}", "vars": {"x": -1.5}, "expect": "-1.5", "error": false}
+{"name": "unary minus then abs filter", "template": "{{ -n|abs }}", "vars": {"n": -3}, "expect": "3", "error": false}
+{"name": "unary minus then number test", "template": "{{ -n is number }}", "vars": {"n": 3}, "expect": "True", "error": false}
+{"name": "array slice step", "template": "{{ items[::2]|string }}", "vars": {"items": ["a", "b", "c"]}, "expect": "['a', 'c']", "error": false}
+{"name": "tuple slice", "template": "{{ ('a', 'b', 'c')[::-1]|string }}", "vars": {}, "expect": "('c', 'b', 'a')", "error": false}
+{"name": "multipart string comparison and access", "template": "{% set left = a + 'bc' %}{% set right = 'ab' + c %}{{ left == right }}|{{ left[0] }}{{ left[1] }}{{ left[2] }}|{{ right[1:3] }}|{{ left[3] is undefined }}|{{ empty[0] is undefined }}", "vars": {"a": "a", "c": "c", "empty": ""}, "expect": "True|abc|bc|True|True", "error": false}
+{"name": "string slice negative step", "template": "{{ 'abcdef'[::-2] }}", "vars": {}, "expect": "fdb", "error": false}
+{"name": "string slice negative start and step", "template": "{{ 'abcdef'[-1:1:-1] }}", "vars": {}, "expect": "fedc", "error": false}
+{"name": "string index negative", "template": "{{ 'abc'[-1] }}{{ 'abc'[-2] }}{{ 'abc'[-3] }}", "vars": {}, "expect": "cba", "error": false}
+{"name": "string index negative out of range", "template": "{{ 'abc'[-4] is undefined }}{{ 'abc'[3] is undefined }}", "vars": {}, "expect": "TrueTrue", "error": false}
+{"name": "string index negative on multipart string", "template": "{% set s = a + 'bc' %}{{ s[-1] }}{{ s[-3] }}", "vars": {"a": "a"}, "expect": "ca", "error": false}
+{"name": "string slice negative start, stop and step", "template": "{{ 'abcdef'[-1:-5:-1] }}", "vars": {}, "expect": "fedc", "error": false}
+{"name": "arithmetic", "template": "{{ (a + b) * c }}", "vars": {"a": 2, "b": 3, "c": 4}, "expect": "20", "error": false}
+{"name": "floor division", "template": "{{ 7 // 2 }},{{ -7 // 2 }},{{ 7 // -2 }},{{ 7.5 // 2 }},{{ a // b }}", "vars": {"a": 10, "b": 3}, "expect": "3,-4,-4,3.0,3", "error": false}
+{"name": "modulo", "template": "{{ 7 % 3 }},{{ a % 3 }},{{ 7 % b }},{{ a % b }},{{ (a // 2) * 2 + a % 2 }},{{ 9007199254740993 % 2 }}", "vars": {"a": -7, "b": -3}, "expect": "1,2,-2,-1,-7,1", "error": false}
+{"name": "float modulo", "template": "{{ 7.5 % 2 }},{{ c % 2 }},{{ 7.5 % b }},{{ c % 3 }},{{ 6.0 % b }}", "vars": {"b": -2, "c": -7.5}, "expect": "1.5,0.5,-0.5,1.5,-0.0", "error": false}
+{"name": "string comparison", "template": "{{ 'b' > 'a' }},{{ 'VBD' > 'VB' }},{{ 'a' <= 'a' }},{{ 'Z' < 'a' }},{{ 'ab' >= 'b' }}", "vars": {}, "expect": "True,True,True,True,False", "error": false}
+{"name": "unary minus after keyword", "template": "{{ 1 if false else -1 }},{{ not -1 }},{{ x and -2 }},{{ -3 if x }}", "vars": {"x": true}, "expect": "-1,False,-2,-3", "error": false}
+{"name": "unary minus after elif", "template": "{% if false %}a{% elif -1 < 0 %}b{% endif %}", "vars": {}, "expect": "b", "error": false}
+{"name": "unary and binary sign", "template": "{{ -x }},{{ - 1 }},{{ --x }},{{ 1 - -x }},{{ 1 -1 }},{{ x -1 }},{{ [x, -1][-1] }},{{ +x }},{{ -x|abs }}", "vars": {"x": 3}, "expect": "-3,-1,3,4,0,2,-1,3,3", "error": false}
+{"name": "binary minus after keyword attribute", "template": "{{ a.else - 1 }}", "vars": {"a": {"else": 3}}, "expect": "2", "error": false}
+{"name": "string concat ~", "template": "{{ 'hello' ~ ' ' ~ 'world' }}", "vars": {}, "expect": "hello world", "error": false}
+{"name": "string repetition", "template": "{{ 'ab' * 3 }}", "vars": {}, "expect": "ababab", "error": false}
+{"name": "reversed string repetition", "template": "{{ 3 * 'ab' }}", "vars": {}, "expect": "ababab", "error": false}
+{"name": "ternary", "template": "{{ 'yes' if cond else 'no' }}", "vars": {"cond": true}, "expect": "yes", "error": false}
+{"name": "nested parentheses", "template": "{{ ((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))) }}", "vars": {}, "expect": "1", "error": false}
+{"name": "too deeply nested parentheses", "template": "{{ ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))) }}", "vars": {}, "expect": "template is nested more than 128 levels deep", "error": true}
+{"name": "undefined hint: missing object key (attr)", "template": "{% set m = {'a': 1} %}{{ m.missing_key() }}", "vars": {}, "expect": "Callee is not a function: got Undefined (hint: 'missing_key')", "error": true}
+{"name": "undefined hint: missing object key (subscript)", "template": "{% set m = {'a': 1} %}{{ m['missing_key']() }}", "vars": {}, "expect": "Callee is not a function: got Undefined (hint: 'missing_key')", "error": true}
+{"name": "undefined hint: unknown array attribute", "template": "{% set a = [1] %}{{ a.missing_key() }}", "vars": {}, "expect": "Callee is not a function: got Undefined (hint: 'missing_key')", "error": true}
+{"name": "undefined hint: unknown string attribute", "template": "{% set s = 'x' %}{{ s.missing_key() }}", "vars": {}, "expect": "Callee is not a function: got Undefined (hint: 'missing_key')", "error": true}
+{"name": "undefined hint: unknown int attribute", "template": "{% set n = 1 %}{{ n.missing_key() }}", "vars": {}, "expect": "Callee is not a function: got Undefined (hint: 'missing_key')", "error": true}
+{"name": "simple set", "template": "{% set x = 5 %}{{ x }}", "vars": {}, "expect": "5", "error": false}
+{"name": "set with expression", "template": "{% set x = a + b %}{{ x }}", "vars": {"a": 10, "b": 20}, "expect": "30", "error": false}
+{"name": "set list", "template": "{% set items = [1, 2, 3] %}{{ items|length }}", "vars": {}, "expect": "3", "error": false}
+{"name": "set dict", "template": "{% set d = {'a': 1} %}{{ d.a }}", "vars": {}, "expect": "1", "error": false}
+{"name": "set dict with mixed type keys", "template": "{% set d = {0: 1, none: 2, 1.0: 3, '0': 4, (0, 0): 5, false: 6, 1: 7} %}{{ d[(0, 0)] + d[0] + d[none] + d['0'] + d[false] + d[1.0] + d[1] }}", "vars": {}, "expect": "37", "error": false}
+{"name": "print dict with mixed type keys", "template": "{% set d = {0: 1, none: 2, 1.0: 3, '0': 4, (0, 0): 5, true: 6} %}{{ d|string }}", "vars": {}, "expect": "{0: 1, None: 2, 1.0: 6, '0': 4, (0, 0): 5}", "error": false}
+{"name": "print array with mixed types", "template": "{% set d = [0, none, 1.0, '0', true, (0, 0)] %}{{ d|string }}", "vars": {}, "expect": "[0, None, 1.0, '0', True, (0, 0)]", "error": false}
+{"name": "object member assignment with mixed key types", "template": "{% set d = namespace() %}{% set d.a = 123 %}{{ d['a'] == 123 }}", "vars": {}, "expect": "True", "error": false}
+{"name": "tuple unpacking", "template": "{% set t = (1, 2, 3) %}{% set a, b, c = t %}{{ a + b + c }}", "vars": {}, "expect": "6", "error": false}
+{"name": "upper rejects unknown keyword on 'hello'", "template": "{{ 'hello'|upper(attribute='name') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "upper rejects extra positional argument on 'hello'", "template": "{{ 'hello'|upper('extra') }}", "vars": {}, "expect": "expected between 1 and 1 arguments, got 2", "error": true}
+{"name": "upper rejects unknown keyword on missing", "template": "{{ missing|upper(attribute='name') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "upper rejects extra positional argument on missing", "template": "{{ missing|upper('extra') }}", "vars": {}, "expect": "expected between 1 and 1 arguments, got 2", "error": true}
+{"name": "lower rejects unknown keyword on 'hello'", "template": "{{ 'hello'|lower(attribute='name') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "lower rejects extra positional argument on 'hello'", "template": "{{ 'hello'|lower('extra') }}", "vars": {}, "expect": "expected between 1 and 1 arguments, got 2", "error": true}
+{"name": "lower rejects unknown keyword on missing", "template": "{{ missing|lower(attribute='name') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "lower rejects extra positional argument on missing", "template": "{{ missing|lower('extra') }}", "vars": {}, "expect": "expected between 1 and 1 arguments, got 2", "error": true}
+{"name": "title rejects unknown keyword on 'hello'", "template": "{{ 'hello'|title(attribute='name') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "title rejects extra positional argument on 'hello'", "template": "{{ 'hello'|title('extra') }}", "vars": {}, "expect": "expected between 1 and 1 arguments, got 2", "error": true}
+{"name": "title rejects unknown keyword on missing", "template": "{{ missing|title(attribute='name') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "title rejects extra positional argument on missing", "template": "{{ missing|title('extra') }}", "vars": {}, "expect": "expected between 1 and 1 arguments, got 2", "error": true}
+{"name": "capitalize rejects unknown keyword on 'hello'", "template": "{{ 'hello'|capitalize(attribute='name') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "capitalize rejects extra positional argument on 'hello'", "template": "{{ 'hello'|capitalize('extra') }}", "vars": {}, "expect": "expected between 1 and 1 arguments, got 2", "error": true}
+{"name": "capitalize rejects unknown keyword on missing", "template": "{{ missing|capitalize(attribute='name') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "capitalize rejects extra positional argument on missing", "template": "{{ missing|capitalize('extra') }}", "vars": {}, "expect": "expected between 1 and 1 arguments, got 2", "error": true}
+{"name": "string method rejects unknown keyword", "template": "{{ 'hello'.upper(attribute='name') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "upper", "template": "{{ 'hello'|upper }}", "vars": {}, "expect": "HELLO", "error": false}
+{"name": "lower", "template": "{{ 'HELLO'|lower }}", "vars": {}, "expect": "hello", "error": false}
+{"name": "upper array", "template": "{{ items|upper }}", "vars": {"items": ["hello", "world"]}, "expect": "['HELLO', 'WORLD']", "error": false}
+{"name": "upper dict", "template": "{{ items|upper }}", "vars": {"items": {"hello": "world"}}, "expect": "{'HELLO': 'WORLD'}", "error": false}
+{"name": "capitalize", "template": "{{ 'heLlo World'|capitalize }}", "vars": {}, "expect": "Hello world", "error": false}
+{"name": "title", "template": "{{ 'hello world'|title }}", "vars": {}, "expect": "Hello World", "error": false}
+{"name": "trim", "template": "{{ '  \r\n\thello\t\n\r  '|trim }}", "vars": {}, "expect": "hello", "error": false}
+{"name": "trim chars", "template": "{{ 'xyxhelloxyx'|trim('xy') }}", "vars": {}, "expect": "hello", "error": false}
+{"name": "trim chars keyword", "template": "{{ 'xyxhelloxyx'|trim(chars='xy') }}|{{ missing|trim(chars='xy') }}", "vars": {}, "expect": "hello|", "error": false}
+{"name": "trim rejects unknown keyword on 'hello'", "template": "{{ 'hello'|trim(attribute='name') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "trim rejects extra positional argument on 'hello'", "template": "{{ 'hello'|trim('x', 'y') }}", "vars": {}, "expect": "expected between 1 and 2 arguments, got 3", "error": true}
+{"name": "trim rejects unknown keyword on missing", "template": "{{ missing|trim(attribute='name') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "trim rejects extra positional argument on missing", "template": "{{ missing|trim('x', 'y') }}", "vars": {}, "expect": "expected between 1 and 2 arguments, got 3", "error": true}
+{"name": "trim and strip unicode whitespace", "template": "[{{ s|trim }}]|[{{ s.strip() }}]|[{{ s.lstrip() }}]|[{{ s.rstrip() }}]", "vars": {"s": "　 hello  "}, "expect": "[hello]|[hello]|[hello  ]|[　 hello]", "error": false}
+{"name": "trim and strip multibyte custom chars", "template": "[{{ t|trim(c) }}]|[{{ t.strip(c) }}]|[{{ u|trim(c) }}]", "vars": {"t": "、hi。", "u": "　、hi　", "c": "　"}, "expect": "[、hi。]|[、hi。]|[、hi]", "error": false}
+{"name": "trim and strip with none", "template": "[{{ s|trim(none) }}]|[{{ s|trim(chars=none) }}]|[{{ s.strip(none) }}]|[{{ s.lstrip(none) }}]|[{{ s.rstrip(none) }}]", "vars": {"s": "　hello "}, "expect": "[hello]|[hello]|[hello]|[hello ]|[　hello]", "error": false}
+{"name": "strip rejects non-string non-none chars", "template": "{{ 'hello'.strip(123) }}", "vars": {}, "expect": "strip() argument must be None or str", "error": true}
+{"name": "length string", "template": "{{ 'hello'|length }}", "vars": {}, "expect": "5", "error": false}
+{"name": "replace", "template": "{{ 'hello world'|replace('world', 'jinja') }}", "vars": {}, "expect": "hello jinja", "error": false}
+{"name": "replace count 0 is a no-op", "template": "{{ 'hello world'|replace('world', 'llama', 0) }}", "vars": {}, "expect": "hello world", "error": false}
+{"name": "replace count 0 with empty old", "template": "{{ 'abc'|replace('', '-', 0) }}", "vars": {}, "expect": "abc", "error": false}
+{"name": "replace count negative replaces all", "template": "{{ 'banana'|replace('a', 'X', -1) }}", "vars": {}, "expect": "bXnXnX", "error": false}
+{"name": "replace with count", "template": "{{ 'banana'|replace('a', 'X', 2) }}", "vars": {}, "expect": "bXnXna", "error": false}
+{"name": "replace count larger than matches", "template": "{{ 'banana'|replace('a', 'X', 10) }}", "vars": {}, "expect": "bXnXnX", "error": false}
+{"name": "replace with count does not rescan the replacement", "template": "{{ 'aaa'|replace('a', 'aa', 2) }}", "vars": {}, "expect": "aaaaa", "error": false}
+{"name": "replace with count and empty old", "template": "{{ 'abc'|replace('', '-', 2) }}", "vars": {}, "expect": "-a-bc", "error": false}
+{"name": "replace count larger than length with empty old", "template": "{{ 'abc'|replace('', '-', 10) }}", "vars": {}, "expect": "-a-b-c-", "error": false}
+{"name": "length (count alias) list", "template": "{{ items|count }}", "vars": {"items": [1, 2, 3]}, "expect": "3", "error": false}
+{"name": "first", "template": "{{ items|first }}", "vars": {"items": [10, 20, 30]}, "expect": "10", "error": false}
+{"name": "last", "template": "{{ items|last }}", "vars": {"items": [10, 20, 30]}, "expect": "30", "error": false}
+{"name": "reverse", "template": "{% for i in items|reverse %}{{ i }}{% endfor %}", "vars": {"items": [1, 2, 3]}, "expect": "321", "error": false}
+{"name": "unique", "template": "{{ items|unique|join(',') }}", "vars": {"items": [3, 1, 3, 2, 1]}, "expect": "3,1,2", "error": false}
+{"name": "unique case insensitive default", "template": "{{ items|unique|join(',') }}", "vars": {"items": ["a", "A", "b", "B", "a"]}, "expect": "a,b", "error": false}
+{"name": "unique case sensitive", "template": "{{ items|unique(case_sensitive=true)|join(',') }}", "vars": {"items": ["a", "A", "b", "B", "a"]}, "expect": "a,A,b,B", "error": false}
+{"name": "unique case sensitive positional", "template": "{{ items|unique(true)|list|length }}", "vars": {"items": ["a", "A", "a"]}, "expect": "2", "error": false}
+{"name": "unique with attribute", "template": "{{ items|unique(attribute='id')|join(attribute='v') }}", "vars": {"items": [{"id": "x", "v": 1}, {"id": "y", "v": 2}, {"id": "x", "v": 3}]}, "expect": "12", "error": false}
+{"name": "unique with attribute case insensitive", "template": "{{ items|unique(attribute='id')|join(attribute='v') }}", "vars": {"items": [{"id": "x", "v": 1}, {"id": "X", "v": 2}, {"id": "y", "v": 3}]}, "expect": "13", "error": false}
+{"name": "unique with attribute case sensitive", "template": "{{ items|unique(case_sensitive=true, attribute='id')|join(attribute='v') }}", "vars": {"items": [{"id": "x", "v": 1}, {"id": "X", "v": 2}, {"id": "x", "v": 3}]}, "expect": "12", "error": false}
+{"name": "unique mixed types", "template": "{{ items|unique|list|length }}", "vars": {"items": [1, 1.0, 2, "a", "a"]}, "expect": "3", "error": false}
+{"name": "unique empty", "template": "{{ items|unique|list|length }}", "vars": {"items": []}, "expect": "0", "error": false}
+{"name": "unique length comparison", "template": "{{ (items|unique(case_sensitive=true)|list|length) != (items|length) }}", "vars": {"items": ["call_1", "call_2", "call_1"]}, "expect": "True", "error": false}
+{"name": "sort", "template": "{% for i in items|sort %}{{ i }}{% endfor %}", "vars": {"items": [3, 1, 2]}, "expect": "123", "error": false}
+{"name": "sort reverse", "template": "{% for i in items|sort(true) %}{{ i }}{% endfor %}", "vars": {"items": [3, 1, 2]}, "expect": "321", "error": false}
+{"name": "sort case insensitive default", "template": "{{ items|sort|join(',') }}", "vars": {"items": ["b", "A", "a", "B"]}, "expect": "A,a,b,B", "error": false}
+{"name": "sort case insensitive preserves order on tie", "template": "{{ items|sort|join(',') }}", "vars": {"items": ["a", "A"]}, "expect": "a,A", "error": false}
+{"name": "sort case insensitive reverse", "template": "{{ items|sort(reverse=true)|join(',') }}", "vars": {"items": ["a", "A", "b", "B"]}, "expect": "b,B,a,A", "error": false}
+{"name": "sort case sensitive", "template": "{{ items|sort(case_sensitive=true)|join(',') }}", "vars": {"items": ["b", "A", "a", "B"]}, "expect": "A,B,a,b", "error": false}
+{"name": "sort case sensitive positional", "template": "{{ items|sort(false, true)|join(',') }}", "vars": {"items": ["b", "A", "a", "B"]}, "expect": "A,B,a,b", "error": false}
+{"name": "sort with attribute", "template": "{{ items|sort(attribute='name')|join(attribute='age') }}", "vars": {"items": [{"name": "c", "age": 3}, {"name": "a", "age": 1}, {"name": "b", "age": 2}]}, "expect": "123", "error": false}
+{"name": "sort with numeric attribute", "template": "{{ items|sort(attribute=0)|join(attribute=1) }}", "vars": {"items": [[3, "z"], [1, "x"], [2, "y"]]}, "expect": "xyz", "error": false}
+{"name": "sort with numeric-like attribute", "template": "{{ items|sort(attribute='01')|join(attribute=1) }}", "vars": {"items": [[1, "z"], [2, "x"], [3, "y"]]}, "expect": "xyz", "error": false}
+{"name": "join", "template": "{{ items|join(', ') }}", "vars": {"items": ["a", "b", "c"]}, "expect": "a, b, c", "error": false}
+{"name": "join default separator", "template": "{{ items|join }}", "vars": {"items": ["x", "y", "z"]}, "expect": "xyz", "error": false}
+{"name": "abs", "template": "{{ -5|abs }}", "vars": {}, "expect": "5", "error": false}
+{"name": "int from string", "template": "{{ '42'|int }}", "vars": {}, "expect": "42", "error": false}
+{"name": "int from string with default", "template": "{{ ''|int(1) }}", "vars": {}, "expect": "1", "error": false}
+{"name": "int from string with base", "template": "{{ '11'|int(base=2) }}", "vars": {}, "expect": "3", "error": false}
+{"name": "int from string beyond 32 bits", "template": "{{ '3000000000'|int }} {{ '-3000000000'|int }} {{ '1733500000000'|int }}", "vars": {}, "expect": "3000000000 -3000000000 1733500000000", "error": false}
+{"name": "int from string with trailing garbage", "template": "{{ '12abc'|int }} {{ '12abc'|int(7) }} {{ '1 2'|int(7) }}", "vars": {}, "expect": "0 7 7", "error": false}
+{"name": "int from string with surrounding whitespace and sign", "template": "{{ ' 42 '|int }} {{ '+5'|int }} {{ '-0'|int }}", "vars": {}, "expect": "42 5 0", "error": false}
+{"name": "int from string with hex base", "template": "{{ 'ff'|int(base=16) }} {{ '0xff'|int(base=16) }} {{ '0xff'|int(base=0) }} {{ 'ffffffffff'|int(base=16) }}", "vars": {}, "expect": "255 255 255 1099511627775", "error": false}
+{"name": "int from float string", "template": "{{ '42.9'|int }} {{ '-42.9'|int }} {{ '1e3'|int }} {{ '1.5e2'|int }} {{ '10000000000.0'|int }}", "vars": {}, "expect": "42 -42 1000 150 10000000000", "error": false}
+{"name": "int from string that is not a number", "template": "{{ 'nan'|int(5) }} {{ 'inf'|int(5) }} {{ '1e400'|int(5) }} {{ '0x10'|int(5) }} {{ '.'|int(5) }}", "vars": {}, "expect": "5 5 5 5 5", "error": false}
+{"name": "int from string with base 0 and leading zero", "template": "{{ '010'|int(base=0) }} {{ '077'|int(base=0) }} {{ '00'|int(base=0) }} {{ '0'|int(base=0) }} {{ '-010'|int(base=0) }}", "vars": {}, "expect": "10 77 0 0 -10", "error": false}
+{"name": "int from string with base 0 prefixes", "template": "{{ '0o17'|int(base=0) }} {{ '0b11'|int(base=0) }} {{ '0x10'|int(base=0) }} {{ '0o17'|int(base=8) }} {{ '0b11'|int(base=2) }}", "vars": {}, "expect": "15 3 16 15 3", "error": false}
+{"name": "int from string with sign or space after base prefix", "template": "{{ '0o-17'|int(5, base=0) }} {{ '0o 17'|int(5, base=0) }} {{ '0b+11'|int(5, base=0) }} {{ '0x-1f'|int(5, base=0) }} {{ '0x 1f'|int(5, base=0) }} {{ '0x+1f'|int(5, base=0) }} {{ '-0x1f'|int(5, base=0) }}", "vars": {}, "expect": "5 5 5 5 5 5 -31", "error": false}
+{"name": "int from float string at int64 min", "template": "{{ '-9223372036854775808.0'|int(5) }} {{ '-9223372036854775809.0'|int(5) }}", "vars": {}, "expect": "-9223372036854775808 -9223372036854775808", "error": false}
+{"name": "int from string with leading unicode whitespace", "template": "{{ ' 1'|int }} {{ ' 42 '|int }} {{ ' '|int(5) }}", "vars": {}, "expect": "1 42 5", "error": false}
+{"name": "float from string", "template": "{{ '3.14'|float }}", "vars": {}, "expect": "3.14", "error": false}
+{"name": "default with value", "template": "{{ x|default('fallback') }}", "vars": {"x": "actual"}, "expect": "actual", "error": false}
+{"name": "default without value", "template": "{{ y|default('fallback') }}", "vars": {}, "expect": "fallback", "error": false}
+{"name": "default (d alias) with falsy value", "template": "{{ ''|d('fallback', true) }}", "vars": {}, "expect": "fallback", "error": false}
+{"name": "tojson ensure_ascii=true", "template": "{{ data|tojson(ensure_ascii=true) }}", "vars": {"data": "✓"}, "expect": "\"\\u2713\"", "error": false}
+{"name": "tojson ensure_ascii=true nested object", "template": "{{ data|tojson(ensure_ascii=true) }}", "vars": {"data": {"text": "✓", "items": ["é", {"snowman": "☃"}]}}, "expect": "{\"text\": \"\\u2713\", \"items\": [\"\\u00e9\", {\"snowman\": \"\\u2603\"}]}", "error": false}
+{"name": "tojson ensure_ascii=true indent=2", "template": "{{ data|tojson(ensure_ascii=true, indent=2) }}", "vars": {"data": {"text": "✓", "nested": {"accent": "é"}}}, "expect": "{\n  \"text\": \"\\u2713\",\n  \"nested\": {\n    \"accent\": \"\\u00e9\"\n  }\n}", "error": false}
+{"name": "tojson ensure_ascii=true preserves existing escapes", "template": "{{ data|tojson(ensure_ascii=true) }}", "vars": {"data": {"emoji": "😀", "line": "a\nb"}}, "expect": "{\"emoji\": \"\\ud83d\\ude00\", \"line\": \"a\\nb\"}", "error": false}
+{"name": "tojson sort_keys=true", "template": "{{ data|tojson(sort_keys=true) }}", "vars": {"data": {"b": 2, "a": 1}}, "expect": "{\"a\": 1, \"b\": 2}", "error": false}
+{"name": "tojson sort_keys=true nested with separators", "template": "{{ data|tojson(sort_keys=true, separators=(',',':')) }}", "vars": {"data": {"name": "f", "args": {"z": 1, "a": [{"y": 2, "b": 3}]}}}, "expect": "{\"args\":{\"a\":[{\"b\":3,\"y\":2}],\"z\":1},\"name\":\"f\"}", "error": false}
+{"name": "tojson", "template": "{{ data|tojson }}", "vars": {"data": {"a": 1, "b": [1, 2]}}, "expect": "{\"a\": 1, \"b\": [1, 2]}", "error": false}
+{"name": "tojson indent=4", "template": "{{ data|tojson(indent=4) }}", "vars": {"data": {"a": 1, "b": [1, 2]}}, "expect": "{\n    \"a\": 1,\n    \"b\": [\n        1,\n        2\n    ]\n}", "error": false}
+{"name": "tojson separators=(',',':')", "template": "{{ data|tojson(separators=(',',':')) }}", "vars": {"data": {"a": 1, "b": [1, 2]}}, "expect": "{\"a\":1,\"b\":[1,2]}", "error": false}
+{"name": "tojson separators=(',',': ') indent=2", "template": "{{ data|tojson(separators=(',',': '), indent=2) }}", "vars": {"data": {"a": 1, "b": [1, 2]}}, "expect": "{\n  \"a\": 1,\n  \"b\": [\n    1,\n    2\n  ]\n}", "error": false}
+{"name": "indent", "template": "{{ data|indent(2) }}", "vars": {"data": "foo\nbar"}, "expect": "foo\n  bar", "error": false}
+{"name": "indent first only", "template": "{{ data|indent(width=3,first=true) }}", "vars": {"data": "foo\nbar"}, "expect": "   foo\n   bar", "error": false}
+{"name": "indent blank lines and first line", "template": "{{ data|indent(width=5,blank=true,first=true) }}", "vars": {"data": "foo\n\nbar"}, "expect": "     foo\n     \n     bar", "error": false}
+{"name": "indent with default width", "template": "{{ data|indent() }}", "vars": {"data": "foo\nbar"}, "expect": "foo\n    bar", "error": false}
+{"name": "indent with no newline", "template": "{{ data|indent }}", "vars": {"data": "foo"}, "expect": "foo", "error": false}
+{"name": "indent with trailing newline", "template": "{{ data|indent(blank=true) }}", "vars": {"data": "foo\n"}, "expect": "foo\n    ", "error": false}
+{"name": "indent with leading newline", "template": "{{ data|indent(2) }}", "vars": {"data": "\nfoo"}, "expect": "\n  foo", "error": false}
+{"name": "indent with leading blank lines", "template": "{{ data|indent(2) }}", "vars": {"data": "\n\nfoo\nbar"}, "expect": "\n\n  foo\n  bar", "error": false}
+{"name": "indent blank with leading blank lines", "template": "{{ data|indent(2, blank=true) }}", "vars": {"data": "\n\nfoo"}, "expect": "\n  \n  foo", "error": false}
+{"name": "indent first with leading newline", "template": "{{ data|indent(2, first=true) }}", "vars": {"data": "\nfoo"}, "expect": "  \n  foo", "error": false}
+{"name": "indent first and blank with leading blank lines", "template": "{{ data|indent(2, first=true, blank=true) }}", "vars": {"data": "\n\nfoo"}, "expect": "  \n  \n  foo", "error": false}
+{"name": "indent with only newlines", "template": "{{ data|indent(2) }}", "vars": {"data": "\n\n"}, "expect": "\n\n", "error": false}
+{"name": "indent blank with only newlines", "template": "{{ data|indent(2, blank=true) }}", "vars": {"data": "\n\n"}, "expect": "\n  \n  ", "error": false}
+{"name": "indent first with only newlines", "template": "{{ data|indent(2, first=true) }}", "vars": {"data": "\n\n"}, "expect": "  \n\n", "error": false}
+{"name": "indent with string", "template": "{{ data|indent(width='>>>>') }}", "vars": {"data": "foo\nbar"}, "expect": "foo\n>>>>bar", "error": false}
+{"name": "chained filters", "template": "{{ '  HELLO  '|trim|lower }}", "vars": {}, "expect": "hello", "error": false}
+{"name": "int filter on integer is identity", "template": "{{ value|int }}", "vars": {"value": 7}, "expect": "7", "error": false}
+{"name": "none to string", "template": "{{ x|string }}", "vars": {"x": null}, "expect": "None", "error": false}
+{"name": "tojson of a list that contains itself", "template": "{% set arr = [] %}{% set _ = arr.append(arr) %}{{ arr|tojson }}", "vars": {}, "expect": "value is nested more than 128 levels deep", "error": true}
+{"name": "integer", "template": "{{ 42 }}", "vars": {}, "expect": "42", "error": false}
+{"name": "float", "template": "{{ 3.14 }}", "vars": {}, "expect": "3.14", "error": false}
+{"name": "string", "template": "{{ 'hello' }}", "vars": {}, "expect": "hello", "error": false}
+{"name": "boolean true", "template": "{{ true }}", "vars": {}, "expect": "True", "error": false}
+{"name": "boolean false", "template": "{{ false }}", "vars": {}, "expect": "False", "error": false}
+{"name": "none", "template": "{% if x is none %}null{% endif %}", "vars": {"x": null}, "expect": "null", "error": false}
+{"name": "list literal", "template": "{% for i in [1, 2, 3] %}{{ i }}{% endfor %}", "vars": {}, "expect": "123", "error": false}
+{"name": "tuple literals and trailing commas", "template": "{{ ()|string }}|{{ ()|length }}|{{ 'a' in () }}|{{ (1,)|string }}|{{ 'medium' in ('medium',) }}|{{ (1, 2,)|string }}", "vars": {}, "expect": "()|0|False|(1,)|True|(1, 2)", "error": false}
+{"name": "single-element tuple set and unpack", "template": "{% set x = 1, %}{% set y = 1, 2, %}{% set (a,) = [42] %}{{ x|string }}|{{ y|string }}|{{ a }}|{% for (v,) in [[7], [8]] %}{{ v }}{% endfor %}", "vars": {}, "expect": "(1,)|(1, 2)|42|78", "error": false}
+{"name": "invalid lone comma tuple", "template": "{{ (,) }}", "vars": {}, "expect": "Unexpected token: ,", "error": true}
+{"name": "invalid double comma tuple", "template": "{{ (1,,) }}", "vars": {}, "expect": "Unexpected token: ,", "error": true}
+{"name": "empty expression block", "template": "{{ }}", "vars": {}, "expect": "Expected expression", "error": true}
+{"name": "dict literal", "template": "{% set d = {'a': 1} %}{{ d.a }}", "vars": {}, "expect": "1", "error": false}
+{"name": "integer|abs", "template": "{{ -42 | abs }}", "vars": {}, "expect": "42", "error": false}
+{"name": "integer|float", "template": "{{ 42 | float }}", "vars": {}, "expect": "42.0", "error": false}
+{"name": "integer|tojson", "template": "{{ 42 | tojson }}", "vars": {}, "expect": "42", "error": false}
+{"name": "float|abs", "template": "{{ -3.14 | abs }}", "vars": {}, "expect": "3.14", "error": false}
+{"name": "float|int", "template": "{{ 3.14 | int }}", "vars": {}, "expect": "3", "error": false}
+{"name": "float|tojson", "template": "{{ 3.14 | tojson }}", "vars": {}, "expect": "3.14", "error": false}
+{"name": "tojson floats", "template": "{{ data|tojson }}", "vars": {"data": [0.1, 1.0, 100.0, 8.3, 123456789.0, 48.858844, 0.30000000000000004, -0.0, 5.960464477539063e-08]}, "expect": "[0.1, 1.0, 100.0, 8.3, 123456789.0, 48.858844, 0.30000000000000004, -0.0, 5.960464477539063e-08]", "error": false}
+{"name": "tojson floats, exponent", "template": "{{ data|tojson }}", "vars": {"data": [1000000000000000.0, 1e+16, 0.0001, 1e-05, 15000000000.0, -2.5e-07, 5e-324, 1.7976931348623157e+308]}, "expect": "[1000000000000000.0, 1e+16, 0.0001, 1e-05, 15000000000.0, -2.5e-07, 5e-324, 1.7976931348623157e+308]", "error": false}
+{"name": "tojson floats, nested with indent=2", "template": "{{ data|tojson(indent=2) }}", "vars": {"data": {"total": 20.0, "items": [{"price": 9.99, "qty": 2}]}}, "expect": "{\n  \"total\": 20.0,\n  \"items\": [\n    {\n      \"price\": 9.99,\n      \"qty\": 2\n    }\n  ]\n}", "error": false}
+{"name": "float|string", "template": "{{ a|string }} {{ b|string }} {{ (b * 10)|string }}", "vars": {"a": 1.0, "b": 1e+308}, "expect": "1.0 1e+308 inf", "error": false}
+{"name": "float output", "template": "{{ a }} {{ b }} {{ c }} {{ d }} {{ e }} {{ f }} {{ 'x=' ~ b }} {{ [b, a]|string }} {{ [a, b]|join(',') }}", "vars": {"a": 5e-07, "b": 40.6892494, "c": 0.30000000000000004, "d": 1e+20, "e": 1.0, "f": -0.0}, "expect": "5e-07 40.6892494 0.30000000000000004 1e+20 1.0 -0.0 x=40.6892494 [40.6892494, 5e-07] 5e-07,40.6892494", "error": false}
+{"name": "nan and inf", "template": "{{ [p|float, n|float, q|float]|tojson }} {{ {p|float: 1}|tojson }} {{ p|float|string }} {{ n|float|string }} {{ q|float|safe }}", "vars": {"p": "inf", "n": "-inf", "q": "nan"}, "expect": "[Infinity, -Infinity, NaN] {\"Infinity\": 1} inf -inf nan", "error": false}
+{"name": "string|tojson", "template": "{{ 'hello' | tojson }}", "vars": {}, "expect": "\"hello\"", "error": false}
+{"name": "boolean|int", "template": "{{ true | int }}", "vars": {}, "expect": "1", "error": false}
+{"name": "boolean|float", "template": "{{ true | float }}", "vars": {}, "expect": "1.0", "error": false}
+{"name": "boolean|tojson", "template": "{{ true | tojson }}", "vars": {}, "expect": "true", "error": false}
+{"name": "remove NUL from message content", "template": "{{ message.content | replace(\"\\x00\", \"\") }}", "vars": {"message": {"content": "\u0000a\u0000b\u0000"}}, "expect": "ab", "error": false}
+{"name": "non-ASCII hex escape produces UTF-8", "template": "{{ '\\xE9' }}", "vars": {}, "expect": "é", "error": false}
+{"name": "consume exactly two hex digits", "template": "{{ '\\x414' }}", "vars": {}, "expect": "A4", "error": false}
+{"name": "escaped backslashes remain literal", "template": "{{ '\\\\xE9' }}", "vars": {}, "expect": "\\xE9", "error": false}
+{"name": "inline comment", "template": "before{# comment #}after", "vars": {}, "expect": "beforeafter", "error": false}
+{"name": "comment ignores code", "template": "{% set x = 1 %}{# {% set x = 999 %} #}{{ x }}", "vars": {}, "expect": "1", "error": false}
+{"name": "simple macro", "template": "{% macro greet(name) %}Hello {{ name }}{% endmacro %}{{ greet('World') }}", "vars": {}, "expect": "Hello World", "error": false}
+{"name": "macro default arg", "template": "{% macro greet(name='Guest') %}Hi {{ name }}{% endmacro %}{{ greet() }}", "vars": {}, "expect": "Hi Guest", "error": false}
+{"name": "macro kwargs input", "template": "{% macro my_func(a, b=False) %}{% if b %}{{ a }}{% else %}nope{% endif %}{% endmacro %}{{ my_func(1, b=True) }}", "vars": {}, "expect": "1", "error": false}
+{"name": "macro with multiple args", "template": "{% macro add(a, b, c=0) %}{{ a + b + c }}{% endmacro %}{{ add(1, 2) }},{{ add(1, 2, 3) }},{{ add(1, b=10) }},{{ add(1, 2, c=5) }}", "vars": {}, "expect": "3,6,11,8", "error": false}
+{"name": "macro with kwarg out-of-order input", "template": "{% macro greet(first, last, greeting='Hello') %}{{ greeting }}, {{ first }} {{ last }}{% endmacro %}{{ greet(last='Smith', first='John') }},{{ greet(last='Doe', greeting='Hi', first='Jane') }}", "vars": {}, "expect": "Hello, John Smith,Hi, Jane Doe", "error": false}
+{"name": "macro with unpacked args", "template": "{% macro add(a, b, c=0) %}{{ a + b + c }}{% endmacro %}{{ add(*[1, 2]) }},{{ add(1, **{'b': 2, 'c': 3}) }},{{ add(*xs, **kw) }}", "vars": {"xs": [1, 2], "kw": {"c": 5}}, "expect": "3,6,8", "error": false}
+{"name": "filter with unpacked args", "template": "{{ 'a-b' | replace(*['-', '+']) }}", "vars": {}, "expect": "a+b", "error": false}
+{"name": "caller saved and called after its scope ended", "template": "{% set ns = namespace(f=none) %}{% macro keep() %}{% set ns.f = caller %}{% endmacro %}{% macro outer(p) %}{% call keep() %}[{{ p }}]{% endcall %}{% endmacro %}{{ outer('a') }}{{ outer('b') }}{{ ns.f() }}{{ ns.f() }}", "vars": {}, "expect": "[b][b]", "error": false}
+{"name": "macro with caller", "template": "{%- macro nest_dict(o, i, ff='') %}\n  {{- caller(ff) }}\n  {%- for k, v in o|items %}\n    {{- i + k + ': ' }}\n    {%- if v is mapping %}\n      {{- '{' }}\n      {% call(f) nest_dict(v, i + '    ') %}\n        {{- 'fail' if ff is undefined }}\n      {%- endcall %}\n      {{- i + '}' }}\n    {% else %}\n      {{- v|string }}\n    {% endif %}\n  {%- endfor %}\n{%- endmacro %}\n{%- call(f) nest_dict({'root1': 1, 'root2': {'nest1': 1, 'nest2': {'nest3': 2}}}, '    ', 'Dict') %}\n  {{- 'fail' if ff is defined }}\n  {{- f + ' {' }}\n{% endcall %}\n{{- '}' }}", "vars": {}, "expect": "Dict {\n    root1: 1\n    root2: {\n        nest1: 1\n        nest2: {\n            nest3: 2\n        }\n    }\n}", "error": false}
+{"name": "macro recursion", "template": "{% macro f(n) %}{% if n < 100 %}{{ f(n + 1) }}{% else %}{{ n }}{% endif %}{% endmacro %}{{ f(0) }}", "vars": {}, "expect": "100", "error": false}
+{"name": "endless macro recursion", "template": "{% macro f(n) %}{{ f(n + 1) }}{% endmacro %}{{ f(0) }}", "vars": {}, "expect": "macro calls are nested more than 128 levels deep", "error": true}
+{"name": "namespace counter", "template": "{% set ns = namespace(count=0) %}{% for i in range(3) %}{% set ns.count = ns.count + 1 %}{% endfor %}{{ ns.count }}", "vars": {}, "expect": "3", "error": false}
+{"name": "namespace attribute named like a dict method", "template": "{% set ns = namespace(items=[]) %}{{ 'yes' if ns.items else 'no' }}{% set ns.items = ns.items + [1] %}{{ ns.items | length }}{{ 'yes' if ns.items else 'no' }}", "vars": {}, "expect": "no1yes", "error": false}
+{"name": "dict keeps its methods", "template": "{% set d = dict(items=1) %}{% for k, v in d.items() %}{{ k }}={{ v }}{% endfor %}", "vars": {}, "expect": "items=1", "error": false}
+{"name": "is odd", "template": "{% if 3 is odd %}yes{% endif %}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is even", "template": "{% if 4 is even %}yes{% endif %}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is false", "template": "{{ 'yes' if x is false }}", "vars": {"x": false}, "expect": "yes", "error": false}
+{"name": "is true", "template": "{{ 'yes' if x is true }}", "vars": {"x": true}, "expect": "yes", "error": false}
+{"name": "string is false", "template": "{{ 'yes' if x is false else 'no' }}", "vars": {"x": ""}, "expect": "no", "error": false}
+{"name": "is divisibleby", "template": "{{ 'yes' if x is divisibleby(2) }}", "vars": {"x": 2}, "expect": "yes", "error": false}
+{"name": "is divisibleby -1 with INT64_MIN", "template": "{{ x is divisibleby(-1) }}", "vars": {"x": -9223372036854775808}, "expect": "True", "error": false}
+{"name": "is divisibleby zero", "template": "{{ 10 is divisibleby(0) }}", "vars": {}, "expect": "divisibleby: division by zero", "error": true}
+{"name": "is eq", "template": "{{ 'yes' if 3 is eq(3) }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is not equalto", "template": "{{ 'yes' if 3 is not equalto 4 }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is ge", "template": "{{ 'yes' if 3 is ge(3) }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is gt", "template": "{{ 'yes' if 3 is gt 2 }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is greaterthan", "template": "{{ 'yes' if 3 is greaterthan(2) }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is lt", "template": "{{ 'yes' if 2 is lt 3 }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is lessthan", "template": "{{ 'yes' if 2 is lessthan(3) }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is ne", "template": "{{ 'yes' if 2 is ne(3) }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is eq on none", "template": "{{ 'yes' if none is eq(none) }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is ne on none", "template": "{{ 'yes' if none is ne(1) }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is ne on undefined", "template": "{{ 'yes' if x is ne(1) }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is eq on array", "template": "{{ 'yes' if x is eq([1, 2]) }}", "vars": {"x": [1, 2]}, "expect": "yes", "error": false}
+{"name": "is ne on array", "template": "{{ 'yes' if x is ne([1]) }}", "vars": {"x": []}, "expect": "yes", "error": false}
+{"name": "is eq on object", "template": "{{ 'yes' if x is eq({'a': 1}) }}", "vars": {"x": {"a": 1}}, "expect": "yes", "error": false}
+{"name": "is ne on object", "template": "{{ 'yes' if x is ne({'a': 1}) }}", "vars": {"x": {}}, "expect": "yes", "error": false}
+{"name": "is ne matches is not eq", "template": "{{ 'yes' if (x is ne(1)) == (x is not eq(1)) }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is ne on boolean", "template": "{{ 'yes' if x is ne(2) }}", "vars": {"x": true}, "expect": "yes", "error": false}
+{"name": "is lt and gt", "template": "{{ 'yes' if x is lt 3 and x is gt 1 }}", "vars": {"x": 2}, "expect": "yes", "error": false}
+{"name": "is lower", "template": "{{ 'yes' if 'lowercase' is lower }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is upper", "template": "{{ 'yes' if 'UPPERCASE' is upper }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is sameas boolean", "template": "{{ 'yes' if x is sameas(false) }}", "vars": {"x": false}, "expect": "yes", "error": false}
+{"name": "is sameas integer", "template": "{{ 'yes' if x is sameas(1) }}", "vars": {"x": 1}, "expect": "yes", "error": false}
+{"name": "is sameas object", "template": "{{ 'yes' if x is sameas(x) }}", "vars": {"x": {"y": false}}, "expect": "yes", "error": false}
+{"name": "is sameas ref object", "template": "{% set y = x.y %}{{ 'yes' if x.y is sameas(y) and x.y is not sameas(x.z) }}", "vars": {"x": {"y": {"z": 1}, "z": {"z": 1}}}, "expect": "yes", "error": false}
+{"name": "is sameas undefined", "template": "{{ 'yes' if x is sameas(x) else 'no' }}", "vars": {}, "expect": "no", "error": false}
+{"name": "is boolean", "template": "{{ 'yes' if x is boolean }}", "vars": {"x": true}, "expect": "yes", "error": false}
+{"name": "is callable", "template": "{{ 'yes' if ''.strip is callable }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is escaped", "template": "{{ 'yes' if 'foo'|safe is escaped }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is filter", "template": "{{ 'yes' if 'trim' is filter }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is float", "template": "{{ 'yes' if x is float }}", "vars": {"x": 1.1}, "expect": "yes", "error": false}
+{"name": "is integer", "template": "{{ 'yes' if x is integer }}", "vars": {"x": 1}, "expect": "yes", "error": false}
+{"name": "is integer or float", "template": "{{ 'yes' if x.y is integer or x.y is float else 'no' }}", "vars": {"x": {"y": 1.1}}, "expect": "yes", "error": false}
+{"name": "is sequence", "template": "{{ 'yes' if x is sequence }}", "vars": {"x": [1, 2, 3]}, "expect": "yes", "error": false}
+{"name": "is test", "template": "{{ 'yes' if 'sequence' is test }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is undefined", "template": "{{ 'yes' if x is undefined }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is none", "template": "{% if x is none %}yes{% endif %}", "vars": {"x": null}, "expect": "yes", "error": false}
+{"name": "is string", "template": "{% if x is string %}yes{% endif %}", "vars": {"x": "hello"}, "expect": "yes", "error": false}
+{"name": "is number", "template": "{% if x is number %}yes{% endif %}", "vars": {"x": 42}, "expect": "yes", "error": false}
+{"name": "is iterable", "template": "{% if x is iterable %}yes{% endif %}", "vars": {"x": [1, 2, 3]}, "expect": "yes", "error": false}
+{"name": "is mapping", "template": "{% if x is mapping %}yes{% endif %}", "vars": {"x": {"a": 1}}, "expect": "yes", "error": false}
+{"name": "undefined is sequence", "template": "{{ 'yes' if x is sequence }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "undefined is iterable", "template": "{{ 'yes' if x is iterable }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is in (array, true)", "template": "{{ 'yes' if 2 is in([1, 2, 3]) }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is in (array, false)", "template": "{{ 'yes' if 5 is in([1, 2, 3]) else 'no' }}", "vars": {}, "expect": "no", "error": false}
+{"name": "is in (string)", "template": "{{ 'yes' if 'bc' is in('abcde') }}", "vars": {}, "expect": "yes", "error": false}
+{"name": "is in (object keys)", "template": "{{ 'yes' if 'a' is in(obj) }}", "vars": {"obj": {"a": 1, "b": 2}}, "expect": "yes", "error": false}
+{"name": "reject with in test", "template": "{{ items | reject('in', skip) | join(', ') }}", "vars": {"items": ["a", "b", "c", "d"], "skip": ["b", "d"]}, "expect": "a, c", "error": false}
+{"name": "select with in test", "template": "{{ items | select('in', keep) | join(', ') }}", "vars": {"items": ["a", "b", "c", "d"], "keep": ["b", "c"]}, "expect": "b, c", "error": false}
+{"name": "string.upper()", "template": "{{ s.upper() }}", "vars": {"s": "hello"}, "expect": "HELLO", "error": false}
+{"name": "string.lower()", "template": "{{ s.lower() }}", "vars": {"s": "HELLO"}, "expect": "hello", "error": false}
+{"name": "string.strip()", "template": "[{{ s.strip() }}]", "vars": {"s": "  hello  "}, "expect": "[hello]", "error": false}
+{"name": "string.lstrip()", "template": "[{{ s.lstrip() }}]", "vars": {"s": "   hello"}, "expect": "[hello]", "error": false}
+{"name": "string.rstrip()", "template": "[{{ s.rstrip() }}]", "vars": {"s": "hello   "}, "expect": "[hello]", "error": false}
+{"name": "string.title()", "template": "{{ s.title() }}", "vars": {"s": "hello world"}, "expect": "Hello World", "error": false}
+{"name": "string.capitalize()", "template": "{{ s.capitalize() }}", "vars": {"s": "heLlo World"}, "expect": "Hello world", "error": false}
+{"name": "string.isalnum()", "template": "{% for s in items %}{{ 'y' if s.isalnum() else 'n' }}{% endfor %}", "vars": {"items": ["abc123", "Z", "0", "a_b", "a b", "a.b", "-", ""]}, "expect": "yyynnnnn", "error": false}
+{"name": "string.startswith() true", "template": "{% if s.startswith('hel') %}yes{% endif %}", "vars": {"s": "hello"}, "expect": "yes", "error": false}
+{"name": "string.startswith() false", "template": "{% if s.startswith('xyz') %}yes{% else %}no{% endif %}", "vars": {"s": "hello"}, "expect": "no", "error": false}
+{"name": "string.endswith() true", "template": "{% if s.endswith('lo') %}yes{% endif %}", "vars": {"s": "hello"}, "expect": "yes", "error": false}
+{"name": "string.endswith() false", "template": "{% if s.endswith('xyz') %}yes{% else %}no{% endif %}", "vars": {"s": "hello"}, "expect": "no", "error": false}
+{"name": "string.split() with sep", "template": "{{ s.split(',')|join('-') }}", "vars": {"s": "a,b,c"}, "expect": "a-b-c", "error": false}
+{"name": "string.split() with maxsplit", "template": "{{ s.split(',', 1)|join('-') }}", "vars": {"s": "a,b,c"}, "expect": "a-b,c", "error": false}
+{"name": "string.rsplit() with sep", "template": "{{ s.rsplit(',')|join('-') }}", "vars": {"s": "a,b,c"}, "expect": "a-b-c", "error": false}
+{"name": "string.rsplit() with maxsplit", "template": "{{ s.rsplit(',', 1)|join('-') }}", "vars": {"s": "a,b,c"}, "expect": "a,b-c", "error": false}
+{"name": "string.replace() basic", "template": "{{ s.replace('world', 'jinja') }}", "vars": {"s": "hello world"}, "expect": "hello jinja", "error": false}
+{"name": "string.replace() empty", "template": "{{ s.replace('', '.') }}", "vars": {"s": "hello world"}, "expect": ".h.e.l.l.o. .w.o.r.l.d.", "error": false}
+{"name": "string.replace() with count", "template": "{{ s.replace('a', 'X', 2) }}", "vars": {"s": "banana"}, "expect": "bXnXna", "error": false}
+{"name": "string.replace() count 0 is a no-op", "template": "{{ 'hello world'.replace('world', 'llama', 0) }}", "vars": {}, "expect": "hello world", "error": false}
+{"name": "string.format() auto numbering", "template": "{{ '<{}|{}>'.format(s, 42) }}", "vars": {"s": "hello"}, "expect": "<hello|42>", "error": false}
+{"name": "string.format() manual numbering", "template": "{{ '{1}-{0}-{1}'.format('a', 'b') }}", "vars": {}, "expect": "b-a-b", "error": false}
+{"name": "string.format() named fields", "template": "{{ '{name} is {age}'.format(name='Bob', age=7) }}", "vars": {}, "expect": "Bob is 7", "error": false}
+{"name": "string.format() escaped braces", "template": "{{ '{{}} {} {{x}}'.format('mid') }}", "vars": {}, "expect": "{} mid {x}", "error": false}
+{"name": "string.format() no fields", "template": "{{ 'plain'.format() }}", "vars": {}, "expect": "plain", "error": false}
+{"name": "undefined|capitalize", "template": "{{ arr|capitalize }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|title", "template": "{{ arr|title }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|truncate", "template": "{{ arr|truncate(9) }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|upper", "template": "{{ arr|upper }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|lower", "template": "{{ arr|lower }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|replace", "template": "{{ arr|replace('a', 'b') }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|trim", "template": "{{ arr|trim }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|wordcount", "template": "{{ arr|wordcount }}", "vars": {}, "expect": "0", "error": false}
+{"name": "array|selectattr by attribute", "template": "{% for item in items|selectattr('active') %}{{ item.name }} {% endfor %}", "vars": {"items": [{"name": "a", "active": true}, {"name": "b", "active": false}, {"name": "c", "active": true}]}, "expect": "a c ", "error": false}
+{"name": "array|selectattr with operator", "template": "{% for item in items|selectattr('value', 'equalto', 5) %}{{ item.name }} {% endfor %}", "vars": {"items": [{"name": "a", "value": 3}, {"name": "b", "value": 5}, {"name": "c", "value": 5}]}, "expect": "b c ", "error": false}
+{"name": "array|selectattr numeric-like with operator", "template": "{% for item in items|selectattr('0', 'gt', 1) %}{{ item.1 }} {% endfor %}", "vars": {"items": [[3, "z"], [1, "x"], [2, "y"]]}, "expect": "z y ", "error": false}
+{"name": "array|selectattr ne keeps items without the attribute", "template": "{{ items|selectattr('value', 'ne', 5)|map(attribute='name')|join(',') }}", "vars": {"items": [{"name": "a", "value": 5}, {"name": "b"}, {"name": "c", "value": 3}]}, "expect": "b,c", "error": false}
+{"name": "array|rejectattr ne drops items without the attribute", "template": "{{ items|rejectattr('value', 'ne', 5)|map(attribute='name')|join(',') }}", "vars": {"items": [{"name": "a", "value": 5}, {"name": "b"}, {"name": "c", "value": 3}]}, "expect": "a", "error": false}
+{"name": "array|select with test", "template": "{{ items|select('odd')|join(',') }}", "vars": {"items": [1, 2, 3, 4, 5]}, "expect": "1,3,5", "error": false}
+{"name": "array|reject with test", "template": "{{ items|reject('odd')|join(',') }}", "vars": {"items": [1, 2, 3, 4, 5]}, "expect": "2,4", "error": false}
+{"name": "array|select without test", "template": "{{ items|select|join(',') }}", "vars": {"items": [0, 1, "", "a", null, false]}, "expect": "1,a", "error": false}
+{"name": "array|selectattr with test", "template": "{% for p in items|selectattr('type', 'defined') %}{{ p.type }} {% endfor %}", "vars": {"items": [{"type": "string"}, {"enum": [1]}, {"type": "integer"}]}, "expect": "string integer ", "error": false}
+{"name": "array|rejectattr with test", "template": "{{ items|rejectattr('type', 'defined')|list|length }}", "vars": {"items": [{"type": "string"}, {"enum": [1]}, {"type": "integer"}]}, "expect": "1", "error": false}
+{"name": "array|selectattr with attr named like a test", "template": "{% for p in items|selectattr('odd', 'even') %}{{ p.odd }} {% endfor %}", "vars": {"items": [{"odd": 1}, {"odd": 2}, {"odd": 4}]}, "expect": "2 4 ", "error": false}
+{"name": "array|tojson", "template": "{{ arr|tojson }}", "vars": {"arr": [1, 2, 3]}, "expect": "[1, 2, 3]", "error": false}
+{"name": "array|tojson with strings", "template": "{{ arr|tojson }}", "vars": {"arr": ["a", "b", "c"]}, "expect": "[\"a\", \"b\", \"c\"]", "error": false}
+{"name": "array|tojson nested", "template": "{{ arr|tojson }}", "vars": {"arr": [[1, 2], [3, 4]]}, "expect": "[[1, 2], [3, 4]]", "error": false}
+{"name": "array|last", "template": "{{ arr|last }}", "vars": {"arr": [10, 20, 30]}, "expect": "30", "error": false}
+{"name": "array|last single element", "template": "{{ arr|last }}", "vars": {"arr": [42]}, "expect": "42", "error": false}
+{"name": "array|join with separator", "template": "{{ arr|join(', ') }}", "vars": {"arr": ["a", "b", "c"]}, "expect": "a, b, c", "error": false}
+{"name": "array|join with custom separator", "template": "{{ arr|join(' | ') }}", "vars": {"arr": [1, 2, 3]}, "expect": "1 | 2 | 3", "error": false}
+{"name": "array|join default separator", "template": "{{ arr|join }}", "vars": {"arr": ["x", "y", "z"]}, "expect": "xyz", "error": false}
+{"name": "array|join attribute", "template": "{{ arr|join(attribute='age') }}", "vars": {"arr": [{"name": "a", "age": 1}, {"name": "b", "age": 2}, {"name": "c", "age": 3}]}, "expect": "123", "error": false}
+{"name": "array|join numeric attribute", "template": "{{ arr|join(attribute=-1) }}", "vars": {"arr": [[1], [2], [3]]}, "expect": "123", "error": false}
+{"name": "array|join numeric-like attribute", "template": "{{ arr|join(attribute='0') }}", "vars": {"arr": [[1], [2], [3]]}, "expect": "123", "error": false}
+{"name": "array.pop() last", "template": "{{ arr.pop() }}-{{ arr|join(',') }}", "vars": {"arr": ["a", "b", "c"]}, "expect": "c-a,b", "error": false}
+{"name": "array.pop() with index", "template": "{{ arr.pop(0) }}-{{ arr|join(',') }}", "vars": {"arr": ["a", "b", "c"]}, "expect": "a-b,c", "error": false}
+{"name": "array.append()", "template": "{% set _ = arr.append('d') %}{{ arr|join(',') }}", "vars": {"arr": ["a", "b", "c"]}, "expect": "a,b,c,d", "error": false}
+{"name": "array|map with attribute", "template": "{% for v in arr|map(attribute='age') %}{{ v }} {% endfor %}", "vars": {"arr": [{"name": "a", "age": 1}, {"name": "b", "age": 2}, {"name": "c", "age": 3}]}, "expect": "1 2 3 ", "error": false}
+{"name": "array|map with attribute default", "template": "{% for v in arr|map(attribute='age', default=3) %}{{ v }} {% endfor %}", "vars": {"arr": [{"name": "a", "age": 1}, {"name": "b", "age": 2}, {"name": "c"}]}, "expect": "1 2 3 ", "error": false}
+{"name": "array|map without attribute default", "template": "{% for v in arr|map(attribute='age') %}{{ v }} {% endfor %}", "vars": {"arr": [{"name": "a", "age": 1}, {"name": "b", "age": 2}, {"name": "c"}]}, "expect": "1 2  ", "error": false}
+{"name": "array|map with numeric attribute", "template": "{% for v in arr|map(attribute=0) %}{{ v }} {% endfor %}", "vars": {"arr": [[10, "x"], [20, "y"], [30, "z"]]}, "expect": "10 20 30 ", "error": false}
+{"name": "array|map with numeric-like attribute", "template": "{% for v in arr|map(attribute='1') %}{{ v }} {% endfor %}", "vars": {"arr": [[10, "x"], [20, "y"], [30, "z"]]}, "expect": "x y z ", "error": false}
+{"name": "array|map with negative attribute", "template": "{% for v in arr|map(attribute=-1) %}{{ v }} {% endfor %}", "vars": {"arr": [[10, "x"], [20, "y"], [30, "z"]]}, "expect": "x y z ", "error": false}
+{"name": "array|map with filter", "template": "{{ arr|map('int')|sum }}", "vars": {"arr": ["1", "2", "3"]}, "expect": "6", "error": false}
+{"name": "array|sum", "template": "{{ [1, 2.5, 3]|sum }},{{ [1, 2]|sum(start=10) }},{{ items|sum(attribute='w') }},{{ []|sum }}", "vars": {"items": [{"w": 1}, {"w": 2}]}, "expect": "6.5,13,3,0", "error": false}
+{"name": "array|min", "template": "{{ [tool_calls_count, tool_sep_count]|min }}", "vars": {"tool_calls_count": 2, "tool_sep_count": 1}, "expect": "1", "error": false}
+{"name": "array|max", "template": "{{ [tool_calls_count, tool_sep_count]|max }}", "vars": {"tool_calls_count": 2, "tool_sep_count": 1}, "expect": "2", "error": false}
+{"name": "array|min attribute", "template": "{{ items|min(attribute='x')|tojson }}", "vars": {"items": [{"x": 2}, {"x": 1}]}, "expect": "{\"x\": 1}", "error": false}
+{"name": "array|max attribute", "template": "{{ items|max(attribute='x')|tojson }}", "vars": {"items": [{"x": 2}, {"x": 1}]}, "expect": "{\"x\": 2}", "error": false}
+{"name": "array|min case insensitive default", "template": "{{ ['B', 'a']|min }}", "vars": {}, "expect": "a", "error": false}
+{"name": "array|min case sensitive", "template": "{{ ['B', 'a']|min(case_sensitive=true) }}", "vars": {}, "expect": "B", "error": false}
+{"name": "array|min attribute case insensitive", "template": "{{ items|min(attribute='k')|tojson }}", "vars": {"items": [{"k": "B"}, {"k": "a"}]}, "expect": "{\"k\": \"a\"}", "error": false}
+{"name": "array|max case insensitive default", "template": "{{ ['B', 'a']|max }}", "vars": {}, "expect": "B", "error": false}
+{"name": "array|max case sensitive", "template": "{{ ['B', 'a']|max(case_sensitive=true) }}", "vars": {}, "expect": "a", "error": false}
+{"name": "array|max attribute case insensitive", "template": "{{ items|max(attribute='k')|tojson }}", "vars": {"items": [{"k": "B"}, {"k": "a"}]}, "expect": "{\"k\": \"B\"}", "error": false}
+{"name": "array|map with filter int materialized", "template": "{{ arr|map('int')|list|join(',') }}", "vars": {"arr": ["1", "2", "3"]}, "expect": "1,2,3", "error": false}
+{"name": "array|map with filter upper for schema union type", "template": "{{ item_value|map('upper')|list|join(',') }}", "vars": {"item_value": ["string", "null"]}, "expect": "STRING,NULL", "error": false}
+{"name": "array|map rejects unsupported filter attribute", "template": "{{ [{'name': 'alice'}]|map('upper', attribute='name')|join(',') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "array|map rejects unknown keyword on undefined item", "template": "{{ [missing]|map('lower', attribute='name')|join(',') }}", "vars": {}, "expect": "unexpected keyword argument 'attribute'", "error": true}
+{"name": "array|map attribute then filter upper", "template": "{{ arr|map(attribute='name')|map('upper')|join(',') }}", "vars": {"arr": [{"name": "alice"}, {"name": "bob"}]}, "expect": "ALICE,BOB", "error": false}
+{"name": "array|map with filter arguments", "template": "{{ arr|map('replace', 'a', 'o')|join(',') }}", "vars": {"arr": ["cat", "bat"]}, "expect": "cot,bot", "error": false}
+{"name": "array|map with filter keyword arguments", "template": "{{ arr|map('join', '-', attribute='name')|join(';') }}", "vars": {"arr": [[{"name": "a"}, {"name": "b"}], [{"name": "c"}]]}, "expect": "a-b;c", "error": false}
+{"name": "array|map with count alias", "template": "{{ arr|map('count')|join(',') }}", "vars": {"arr": ["cat", "hello"]}, "expect": "3,5", "error": false}
+{"name": "array|map with join keyword arguments", "template": "{{ [[{'name': 'a'}, {'name': 'b'}]]|map('join', d='-', attribute='name')|join(';') }}", "vars": {}, "expect": "a-b", "error": false}
+{"name": "join rejects unknown keyword on ['a', 'b']", "template": "{{ ['a', 'b']|join(typo='name') }}", "vars": {}, "expect": "unexpected keyword argument 'typo'", "error": true}
+{"name": "join rejects unknown keyword on []", "template": "{{ []|join(typo='name') }}", "vars": {}, "expect": "unexpected keyword argument 'typo'", "error": true}
+{"name": "join rejects unknown keyword on missing", "template": "{{ missing|join(typo='name') }}", "vars": {}, "expect": "unexpected keyword argument 'typo'", "error": true}
+{"name": "array|map with default alias and arguments", "template": "{{ arr|map('d', 'fallback', true)|join(',') }}", "vars": {"arr": ["", "value"]}, "expect": "fallback,value", "error": false}
+{"name": "undefined|select", "template": "{% for item in items|select('odd') %}{{ item.name }} {% endfor %}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|selectattr", "template": "{% for item in items|selectattr('active') %}{{ item.name }} {% endfor %}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|reject", "template": "{% for item in items|reject('even') %}{{ item.name }} {% endfor %}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|rejectattr", "template": "{% for item in items|rejectattr('active') %}{{ item.name }} {% endfor %}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|list", "template": "{{ arr|list|string }}", "vars": {}, "expect": "[]", "error": false}
+{"name": "undefined|string", "template": "{{ arr|string }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|first", "template": "{{ arr|first }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|last", "template": "{{ arr|last }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|length", "template": "{{ arr|length }}", "vars": {}, "expect": "0", "error": false}
+{"name": "undefined|join", "template": "{{ arr|join }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|join with keyword arguments", "template": "{{ arr|join(d='-', attribute='name') }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|sort", "template": "{{ arr|sort|string }}", "vars": {}, "expect": "[]", "error": false}
+{"name": "undefined|reverse", "template": "{{ arr|reverse|join }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|map", "template": "{% for v in arr|map(attribute='age') %}{{ v }} {% endfor %}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|min", "template": "{{ arr|min }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|max", "template": "{{ arr|max }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|unique", "template": "{{ arr|unique|join }}", "vars": {}, "expect": "", "error": false}
+{"name": "undefined|sum", "template": "{{ arr|sum }}", "vars": {}, "expect": "0", "error": false}
+{"name": "object.get() existing key", "template": "{{ obj.get('a') }}", "vars": {"obj": {"a": 1, "b": 2}}, "expect": "1", "error": false}
+{"name": "object.get() missing key", "template": "[{{ obj.get('c') is none }}]", "vars": {"obj": {"a": 1}}, "expect": "[True]", "error": false}
+{"name": "object.get() missing key with default", "template": "{{ obj.get('c', 'default') }}", "vars": {"obj": {"a": 1}}, "expect": "default", "error": false}
+{"name": "object.items()", "template": "{% for k, v in obj.items() %}{{ k }}={{ v }} {% endfor %}", "vars": {"obj": {"x": 1, "y": 2}}, "expect": "x=1 y=2 ", "error": false}
+{"name": "object.keys()", "template": "{% for k in obj.keys() %}{{ k }} {% endfor %}", "vars": {"obj": {"a": 1, "b": 2}}, "expect": "a b ", "error": false}
+{"name": "object | list", "template": "{{ (obj | list) == ['b', 'a'] }} {{ obj | list | join(',') }}", "vars": {"obj": {"b": 1, "a": 2}}, "expect": "True b,a", "error": false}
+{"name": "object.values()", "template": "{% for v in obj.values() %}{{ v }} {% endfor %}", "vars": {"obj": {"a": 1, "b": 2}}, "expect": "1 2 ", "error": false}
+{"name": "dictsort sanity check", "template": "{% set o_s = obj|dictsort %}{{ o_s.0[1] }}{{ obj.a }}", "vars": {"obj": {"z": 2, "a": 3, "m": 1}}, "expect": "33", "error": false}
+{"name": "dictsort ascending by key", "template": "{% for k, v in obj|dictsort %}{{ k }}={{ v }} {% endfor %}", "vars": {"obj": {"z": 2, "a": 3, "m": 1}}, "expect": "a=3 m=1 z=2 ", "error": false}
+{"name": "dictsort descending by key", "template": "{% for k, v in obj|dictsort(reverse=true) %}{{ k }}={{ v }} {% endfor %}", "vars": {"obj": {"a": 1, "b": 2, "c": 3}}, "expect": "c=3 b=2 a=1 ", "error": false}
+{"name": "dictsort by value", "template": "{% for k, v in obj|dictsort(by='value') %}{{ k }}={{ v }} {% endfor %}", "vars": {"obj": {"a": 3, "b": 1, "c": 2}}, "expect": "b=1 c=2 a=3 ", "error": false}
+{"name": "dictsort case insensitive default", "template": "{% for k, v in obj|dictsort %}{{ k }}={{ v }} {% endfor %}", "vars": {"obj": {"b": 2, "A": 1, "a": 3, "B": 4}}, "expect": "A=1 a=3 b=2 B=4 ", "error": false}
+{"name": "dictsort case insensitive reverse", "template": "{% for k, v in obj|dictsort(reverse=true) %}{{ k }}={{ v }} {% endfor %}", "vars": {"obj": {"b": 2, "A": 1, "a": 3, "B": 4}}, "expect": "b=2 B=4 A=1 a=3 ", "error": false}
+{"name": "dictsort by value case insensitive", "template": "{% for k, v in obj|dictsort(by='value') %}{{ k }}={{ v }} {% endfor %}", "vars": {"obj": {"x": "b", "y": "A", "z": "a"}}, "expect": "y=A z=a x=b ", "error": false}
+{"name": "dictsort case sensitive", "template": "{% for k, v in obj|dictsort(case_sensitive=true) %}{{ k }}={{ v }} {% endfor %}", "vars": {"obj": {"a": 1, "A": 1, "b": 2, "B": 2, "c": 3}}, "expect": "A=1 B=2 a=1 b=2 c=3 ", "error": false}
+{"name": "dictsort non-string keys", "template": "{% for k, v in {10: true, 2: true}|dictsort %}{{ k }}={{ v }} {% endfor %}", "vars": {}, "expect": "2=True 10=True ", "error": false}
+{"name": "object|tojson", "template": "{{ obj|tojson }}", "vars": {"obj": {"name": "test", "value": 42}}, "expect": "{\"name\": \"test\", \"value\": 42}", "error": false}
+{"name": "nested object|tojson", "template": "{{ obj|tojson }}", "vars": {"obj": {"outer": {"inner": "value"}}}, "expect": "{\"outer\": {\"inner\": \"value\"}}", "error": false}
+{"name": "array in object|tojson", "template": "{{ obj|tojson }}", "vars": {"obj": {"items": [1, 2, 3]}}, "expect": "{\"items\": [1, 2, 3]}", "error": false}
+{"name": "object attribute and key access", "template": "{{ obj.keys()|join(',') }} vs {{ obj['keys'] }} vs {{ obj.test }}", "vars": {"obj": {"keys": "value", "test": "attr_value"}}, "expect": "keys,test vs value vs attr_value", "error": false}
+{"name": "env should not have object methods", "template": "{{ keys is undefined }} {{ obj.keys is defined }}", "vars": {"obj": {"a": "b"}}, "expect": "True True", "error": false}
+{"name": "expression as object key", "template": "{% set d = {'ab': 123} %}{{ d['a' + 'b'] == 123 }}", "vars": {}, "expect": "True", "error": false}
+{"name": "numeric as object key (template: Seed-OSS)", "template": "{% set d = {1: 'a', 2: 'b'} %}{{ d[1] == 'a' and d[2] == 'b' }}", "vars": {}, "expect": "True", "error": false}
+{"name": "undefined|items", "template": "{{ arr|items|join }}", "vars": {}, "expect": "", "error": false}
+{"name": "dict from dict", "template": "{% set o = dict({'a': 3, 'b': 1, 'c': 2}) %}{{ o|tojson }}", "vars": {}, "expect": "{\"a\": 3, \"b\": 1, \"c\": 2}", "error": false}
+{"name": "dict from kwargs", "template": "{% set o = dict(a=3, b=1, c=2) %}{{ o|tojson }}", "vars": {}, "expect": "{\"a\": 3, \"b\": 1, \"c\": 2}", "error": false}
+{"name": "dict from tuples", "template": "{% set o = dict((obj | items | list)) %}{{ o|tojson }}", "vars": {"obj": {"a": 3, "b": 1, "c": 2}}, "expect": "{\"a\": 3, \"b\": 1, \"c\": 2}", "error": false}
+{"name": "dict from tuples and kwargs", "template": "{% set o = dict((obj | items | list), c=2) %}{{ o|tojson }}", "vars": {"obj": {"a": 3, "b": 1}}, "expect": "{\"a\": 3, \"b\": 1, \"c\": 2}", "error": false}
+{"name": "dict from dict and unpacked kwargs", "template": "{% set o = dict(obj, **{k: 2}) %}{{ o|tojson }}", "vars": {"obj": {"a": 3, "b": 1}, "k": "c"}, "expect": "{\"a\": 3, \"b\": 1, \"c\": 2}", "error": false}
+{"name": "not available without tts norm builtins", "template": "{{ tts_norm_scan is defined }}", "vars": {}, "expect": "False", "error": false}

@@ -396,7 +396,45 @@ try (LlamaModel small = new LlamaModel("qwen2.5-0.5b-instruct-q4_k_m.gguf", conf
 
 The 4096 is the draft model's context size. Another constructor takes a whole `ModelConfig` and how sure the draft model must be to keep guessing, 0.75 by default. Recurrent and hybrid models such as Mamba, encoder models, and sampling on the GPU can't be used with a drafter. On a CPU a draft model usually costs as much as it saves unless it is much smaller than the main model.
 
+### Chat Templates (1.1.0)
+
+`ChatTemplate` renders a model's own Jinja chat template the way llama.cpp does, with a Java port of llama.cpp's template engine. It reads messages, tools, earlier tool calls and reasoning, and no extra library is needed.
+
+```java
+ChatTemplate template = ChatTemplate.of(model);
+ChatPrompt prompt = template.apply(ChatRequest.builder()
+        .message(Message.system("You are terse."))
+        .message(Message.user("What's the weather in Paris?"))
+        .tool(new ChatTool("get_weather", "Get the weather in a city",
+                "{\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}}"))
+        .enableThinking(false)
+        .build());
+session.prefill(prompt.tokenize(model));
+```
+
+`tokenize` reads special tokens only in the template's own text, so a user who types `<|im_end|>` can't end their turn early. `template.getCaps()` tells what the template supports, such as tools or a system role. Where a template lacks something, LlamaFFM makes the same fixes as llama.cpp, such as joining the system message into the first user message. `ffm.llama.jinja.Template` renders any other Jinja template.
+
+LlamaFFM does not yet read tool calls and reasoning back out of the model's answer. It also lacks llama.cpp's own changes to the prompt for about 20 model families, such as GPT-OSS, Kimi K2 and Gemma 4, so the prompt for those can still differ from llama.cpp's.
+
 ---
+
+### Images and Audio (1.1.0)
+
+Models that see or hear come with a second file, the projector, usually named `mmproj-*.gguf`. It needs llama.cpp's `libmtmd`, which the LlamaFFM jar includes. With your own build, it is found next to the llama library, or set `LLAMA_MTMD_PATH`. Builds from b10660 on work.
+
+```java
+try (MultimodalProjector projector = new MultimodalProjector(model, "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf");
+     Media image = Media.fromFile(projector, Path.of("photo.jpg"));
+     MediaPrompt prompt = projector.tokenize(
+             "<|im_start|>User:" + projector.getMarker() + "What is in this picture?<end_of_utterance>\nAssistant:", image)) {
+    session.prefill(projector, prompt);
+    System.out.println(session.generateToString(100));
+}
+```
+
+Each marker in the text is replaced by the next image or audio. The prompt has to follow the model's own chat format. `Media.fromFile` reads JPEG, PNG, GIF, BMP, TGA and PNM images, and WAV, MP3 and FLAC audio. `Media.fromRgb` and `Media.fromAudio` take pixels or samples instead. `MultimodalProjector.capabilities(path)` tells what a projector file can do without loading it.
+
+Models that read images with non-causal attention, such as Gemma 3, need a physical batch as large as an image's tokens. A model that places image tokens in two dimensions, such as Qwen2-VL, takes more positions than tokens, which `MediaPrompt.getPositionCount()` reports.
 
 ## Spring AI
 
