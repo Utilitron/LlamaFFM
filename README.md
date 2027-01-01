@@ -102,7 +102,21 @@ mvn clean install
 
 ## Getting llama.cpp
 
-**Use build b13741** (commit 96585a55b). LlamaFFM 1.0.0 works with this build only, and refuses others at startup. The next version, 1.1.0, also takes [your own build](#using-your-own-build-110).
+Bring your own llama.cpp build. **LlamaFFM 1.1.0, now on `main`, works with any build from b10398 (August 2026) on**, see [Using Your Own Build](#using-your-own-build-110). The released 1.0.0 is stricter: it works with build b13741 only, and refuses others at startup.
+
+### Using Your Own Build (1.1.0)
+
+Set `LLAMA_LIB_PATH` to the llama library of any build from **b10398** (August 2026) on, whether you compiled it or downloaded it:
+
+```bash
+export LLAMA_LIB_PATH=/path/to/llama.cpp/build/bin/libllama.so
+```
+
+Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since b13876. LlamaFFM then reads the new structs from that build's `llama.h`, which it finds by itself in llama.cpp's source tree or installation. Elsewhere, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build.
+
+If nothing fits the library, LlamaFFM refuses to start and says why. If your build lacks something, only that setting or function fails, with an `UnsupportedOperationException` that names it. `LlamaBindings.has("llama_...")` tells whether the library has a function.
+
+### For LlamaFFM 1.0.0: Build b13741
 
 [llama.cpp's b13741 release](https://github.com/ggml-org/llama.cpp/releases/tag/b13741) has prebuilt libraries:
 
@@ -125,21 +139,6 @@ Tell LlamaFFM where the library is in one of two ways:
 With the prebuilt libraries, also start Java in the library's directory. If you [build llama.cpp yourself](https://github.com/ggml-org/llama.cpp/blob/b13741/docs/build.md) with shared libraries, its backends are linked in by default and any working directory is fine.
 
 To use a GPU, take a build for it and set `gpuLayers(99)` in `ModelConfig`.
-
-### Using Your Own Build (1.1.0)
-
-Set `LLAMA_LIB_PATH` to the llama library of any build from **b10398** (August 2026) on, whether you compiled it or downloaded it:
-
-```bash
-export LLAMA_LIB_PATH=/path/to/llama.cpp/build/bin/libllama.so
-```
-
-llama.cpp changes its parameter structs between builds, so LlamaFFM finds out which ones your library has:
-
-- It knows the structs of the builds from b10398 to b13876.
-- For any other build, such as a newer one or your own fork, it reads them from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, set `LLAMA_HEADER_PATH` to a copy of `include/llama.h` from the same build.
-
-If nothing fits the library, LlamaFFM refuses to start and says why. If your build lacks something, only that setting or function fails, with an `UnsupportedOperationException` that names it. `LlamaBindings.has("llama_...")` tells whether the library has a function.
 
 ---
 
@@ -446,7 +445,7 @@ Send the tool's answer back with `Message.assistant("", result.message().toolCal
 
 ### Images and Audio (1.1.0)
 
-Models that see or hear come with a second file, the projector, usually named `mmproj-*.gguf`. It needs llama.cpp's `libmtmd`, which the LlamaFFM jar includes. With your own build, it is found next to the llama library, or set `LLAMA_MTMD_PATH`. Builds from b10660 on work.
+Models that see or hear come with a second file, the projector, usually named `mmproj-*.gguf`. It needs llama.cpp's `libmtmd`, which LlamaFFM finds next to the llama library, or set `LLAMA_MTMD_PATH`. Builds from b10660 on work.
 
 ```java
 try (MultimodalProjector projector = new MultimodalProjector(model, "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf");
@@ -459,6 +458,38 @@ try (MultimodalProjector projector = new MultimodalProjector(model, "mmproj-Smol
 ```
 
 Each marker in the text is replaced by the next image or audio. The prompt has to follow the model's own chat format. `Media.fromFile` reads JPEG, PNG, GIF, BMP, TGA and PNM images, and WAV, MP3 and FLAC audio. `Media.fromRgb` and `Media.fromAudio` take pixels or samples instead. `MultimodalProjector.capabilities(path)` tells what a projector file can do without loading it.
+
+Videos work with any model that sees. llama.cpp takes frames from the video, 4 a second by default, and writes the time between them in the format the model knows, such as Qwen3-VL's or LFM3's:
+
+```java
+Media video = Media.fromFile(projector, Path.of("clip.mp4"), VideoOptions.defaults().withFps(1));
+```
+
+llama.cpp reads videos with ffmpeg, which must be installed, with a `libmtmd` built with `MTMD_VIDEO`. `projector.supportsVideo()` tells whether it is. Without ffmpeg, pass your own `VideoDecoder` with `VideoOptions.withDecoder`, and llama.cpp asks it for the frames. The frames are read while the prompt is tokenized, so a video goes into one prompt only. `Media.probe(bytes, options)` tells what a file holds, and its size and length, without decoding it.
+
+Some models write down speech as it arrives, such as LFM3-Audio, Voxtral Realtime, Gemma 4 and VibeVoice ASR. `projector.supportsAudioStream()` tells whether a projector can. `LiveTranscriber` runs it as llama.cpp's server does:
+
+```java
+try (LiveTranscriber live = new LiveTranscriber(projector, context)) {
+    while (recording) System.out.print(live.push(nextSamples()));   // at projector.getAudioSampleRate()
+    System.out.print(live.finish());
+}
+```
+
+`pause()` writes down what was said so far and takes more audio after it. `AudioResampler` changes a microphone's rate, such as 48 kHz, to the projector's. `AudioStream` is the lower-level stream, for other uses. For an audio file, `TranscriptionPrompt.of(model, language, seconds, context)` gives the prompt that llama.cpp uses for the model, such as `Perform ASR in German.` for LFM3-Audio.
+
+Some projectors speak, such as those of LFM3-Audio, Qwen3-TTS, Kokoro and Chatterbox. `SpeechSynthesizer` runs them as llama.cpp's `llama-tts` does:
+
+```java
+try (SpeechSynthesizer tts = new SpeechSynthesizer(projector, context)) {
+    Speech speech = tts.speak("Hello world", SpeechOptions.defaults().withVoice("male"));
+    Files.write(Path.of("hello.wav"), speech.toWav());
+}
+```
+
+`speak(text, options, piece -> ...)` hands over the audio as it is made. `SpeechSynthesizer.info(projector)` tells whether a projector can speak, its sample rate and its voices. `SpeechOptions` sets the language, the voice or a recording of a voice to copy, the sampling of the audio, and the speed and loudness for the models that take them.
+
+Many speech models turn text into what they say with their `tts` chat template: numbers, money, times, abbreviations, and the pronunciation of each word from dictionaries stored in the model. `SpeechSynthesizer` renders that template as llama.cpp does, with its text normalization functions (`tts_norm_scan`, `tts_norm_sub`, `tts_dict` and `tts_g2p`), so `tts.prompt(text, language, voice)` gives the same prompt as llama.cpp.
 
 Models that read images with non-causal attention, such as Gemma 3, need a physical batch as large as an image's tokens. A model that places image tokens in two dimensions, such as Qwen2-VL, takes more positions than tokens, which `MediaPrompt.getPositionCount()` reports.
 
