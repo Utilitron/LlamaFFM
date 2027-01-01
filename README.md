@@ -284,6 +284,17 @@ LlamaSampler.SamplerConfig lessRepetitive = LlamaSampler.SamplerConfig.builder()
 
 In 1.1.0, a grammar can also start partway through the output, for example at a tool call: `LlamaGrammar.startingAt(gbnf, "<tool_call>")`.
 
+**JSON schemas (1.1.0)** make the model write only JSON that matches them:
+
+```java
+String schema = """
+    {"type": "object", "properties": {"name": {"type": "string"}, "age": {"type": "integer", "minimum": 0}},
+     "required": ["name", "age"]}""";
+SamplerConfig config = SamplerConfig.builder().grammar(LlamaGrammar.fromJsonSchema(schema)).build();
+```
+
+`ModelConfig.jsonSchema(schema)` does the same for every generation with the model. `JsonSchemaGrammar` turns a schema into the grammar, as llama.cpp does, and `Json` reads and writes JSON without any dependency.
+
 ### Saving and Restoring Text (1.1.0)
 
 `ContextStateIO` keeps a processed prompt, so it doesn't have to be processed again, even after a restart. The 0 is the sequence, which only changes if you use several:

@@ -452,8 +452,15 @@ public class GenerationSession implements AutoCloseable {
             return this;
         }
         
+        /** The grammar of {@code ModelConfig.jsonSchema}, for samplers without a grammar of their own */
+        private static LlamaSampler.LlamaGrammar schemaGrammar(LlamaModel model) {
+            ModelConfig config = model.getModelConfig();
+            if (config == null || !config.isEnableGrammar() || config.getJsonSchema() == null) return null;
+            return LlamaSampler.LlamaGrammar.fromJsonSchema(config.getJsonSchema());
+        }
+        
         public Builder sampler(LlamaSampler.SamplerConfig samplerConfig) {
-            this.sampler = new LlamaSampler(samplerConfig, model.vocabPtr());
+            this.sampler = new LlamaSampler(samplerConfig, model.vocabPtr(), schemaGrammar(model));
             return this;
         }
         
@@ -502,7 +509,7 @@ public class GenerationSession implements AutoCloseable {
             }
             if (sampler == null) {
                 // Default to greedy sampling
-                sampler = new LlamaSampler(LlamaSampler.SamplerConfig.greedy(), model.vocabPtr());
+                sampler = new LlamaSampler(LlamaSampler.SamplerConfig.greedy(), model.vocabPtr(), schemaGrammar(model));
             }
             if (contextStrategy == null) {
                 // Default to sliding window with 50% keep ratio
