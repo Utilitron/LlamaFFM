@@ -283,7 +283,7 @@ LlamaSampler.SamplerConfig lessRepetitive = LlamaSampler.SamplerConfig.builder()
     .build();
 ```
 
-`gpuSampling(true)` on the builder runs these on the GPU as part of the decode, so that the scores of the whole vocabulary need not be copied to the CPU for each token. What the GPU cannot do, such as DRY or a grammar, still runs on the CPU, with everything after it. llama.cpp marks this as experimental.
+`gpuSampling(true)` on the builder runs these on the GPU as part of the decode, so that the scores of the whole vocabulary need not be copied to the CPU for each token. What the GPU cannot do, such as DRY or a grammar, still runs on the CPU, with everything after it. llama.cpp marks this as experimental. With `dynamicTemperature` after `topP` or `minP`, llama.cpp's GPU sampler also counts the tokens those already dropped, so it picks another temperature than on the CPU, and the text can differ.
 
 In 1.1.0, a grammar can also start partway through the output, for example at a tool call: `LlamaGrammar.startingAt(gbnf, "<tool_call>")`.
 
@@ -393,7 +393,7 @@ context.setAbortCheck(() -> cancelled.get());
 
 ### Speculative Decoding (1.1.0)
 
-A drafter guesses the next few tokens, and the model checks all of them in one pass, so it writes several tokens for the cost of about one. The text is the same as without a drafter, because the model keeps only the guesses it would have picked itself.
+A drafter guesses the next few tokens, and the model checks all of them in one pass, so it writes several tokens for the cost of about one. The model keeps only the guesses it would have picked itself, so the text is the same as without a drafter, up to rounding. Checking several tokens in one pass rounds a little differently, which can swap two tokens whose scores are nearly equal. That showed on a GPU, where the text then went on differently.
 
 ```java
 GenerationSession session = GenerationSession.builder()
