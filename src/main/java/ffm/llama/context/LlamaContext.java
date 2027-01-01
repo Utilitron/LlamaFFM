@@ -3,6 +3,7 @@ package ffm.llama.context;
 import ffm.llama.batch.BatchDecoder;
 import ffm.llama.binding.AdapterBindings;
 import ffm.llama.binding.BackendBindings;
+import ffm.llama.binding.BatchBindings;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.cache.KvCacheManager;
 import ffm.llama.config.ModelConfig;
@@ -17,11 +18,17 @@ import ffm.llama.model.LoraAdapter;
 import ffm.llama.utils.PerformanceMonitor;
 
 import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 /**
  * Represents a llama.cpp inference context with model configuration.
@@ -48,6 +55,8 @@ public class LlamaContext implements AutoCloseable {
     private final PerformanceMonitor performanceMonitor;
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private MemorySegment threadPool;
+    private MemorySegment abortStub;
+    private volatile BooleanSupplier abortCheck;
 
     /**
      * Create a new context with default model configuration
@@ -347,6 +356,81 @@ public class LlamaContext implements AutoCloseable {
      */
     public PerformanceMonitor performanceMonitor() { ensureNotClosed(); return performanceMonitor; }
     
+    /**
+     * Set a check that can stop a running decode, for example while it reads a long prompt. It is called many times
+     * from a native thread, so it must be fast. Stopping makes {@link BatchDecoder#decode} return 2, and the tokens
+     * processed so far stay in the cache. Only the CPU and Metal parts of a model run the check.
+     *
+     * @param check Returns true to stop, or null to remove the check. An exception in it also stops
+     */
+    public void setAbortCheck(BooleanSupplier check) {
+        ensureNotClosed();
+        try {
+            // The stub lives as long as the context, so only the first call makes one
+            if (abortStub == null) {
+                if (check == null) return;
+                abortStub = Linker.nativeLinker().upcallStub(MethodHandles.lookup().bind(this, "shouldAbort",
+                        MethodType.methodType(boolean.class, MemorySegment.class)),
+                        FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS), contextArena);
+            }
+            abortCheck = check;
+            BatchBindings.llama_set_abort_callback.invoke(ctx, check == null ? MemorySegment.NULL : abortStub, MemorySegment.NULL);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to set the abort check", t);
+        }
+    }
+    
+    /** An exception must not reach native code, where it ends the program */
+    private boolean shouldAbort(MemorySegment data) {
+        try {
+            BooleanSupplier check = abortCheck;
+            return check != null && check.getAsBoolean();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+    
+    /**
+     * Change the number of CPU threads
+     *
+     * @param threads      Threads for generating token by token
+     * @param batchThreads Threads for reading prompts
+     */
+    public void setThreads(int threads, int batchThreads) {
+        if (threads < 1 || batchThreads < 1) throw new IllegalArgumentException("At least 1 thread is needed");
+        call(BatchBindings.llama_set_n_threads, threads, batchThreads);
+    }
+    
+    /**
+     * Switch between producing embeddings and text, see {@code ModelConfig.embeddings}. Some models support only one.
+     */
+    public void setEmbeddings(boolean embeddings) {
+        call(BatchBindings.llama_set_embeddings, embeddings);
+    }
+    
+    /**
+     * Choose whether a token sees only the ones before it, as for generating text, or also the ones after it.
+     */
+    public void setCausalAttention(boolean causal) {
+        call(BatchBindings.llama_set_causal_attn, causal);
+    }
+    
+    /**
+     * Wait for the GPU to finish. Reading results does this by itself, so it is only useful for measuring time.
+     */
+    public void synchronize() {
+        call(BatchBindings.llama_synchronize);
+    }
+    
+    private void call(MethodHandle function, Object... arguments) {
+        ensureNotClosed();
+        try {
+            MethodHandles.insertArguments(function, 0, ctx).invokeWithArguments(arguments);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to change the context", t);
+        }
+    }
+    
     // ============================================================================
     // UTILITIES
     // ============================================================================
@@ -376,6 +460,7 @@ public class LlamaContext implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) return;
         
         try {
+            decoder.close();
             // Free the context
             LlamaBindings.llama_free.invoke(ctx);
             // Only after the context that uses it

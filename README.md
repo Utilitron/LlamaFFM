@@ -328,6 +328,18 @@ for (var result : llm.rerank(reranker, "What is the capital of France?", documen
 
 Scores are only comparable within one model. `llm.classify(model, text)` gives the score of each label of a classification model.
 
+### Batches and Encoder Models (1.1.0)
+
+`LlamaBatch` can put a token in several sequences at once, and take embeddings in place of tokens with `addEmbedding`. Embeddings need a llama.cpp build with `llama_batch_ext`.
+
+Models with an encoder, such as T5, work with `LlmService` and `GenerationSession` like any other. The whole input must fit in `physicalBatchSize`, which is 512 by default.
+
+To stop a long prompt while the model is still reading it, set a check on the context. Only the CPU and Metal run it:
+
+```java
+context.setAbortCheck(() -> cancelled.get());
+```
+
 ---
 
 ## Spring AI

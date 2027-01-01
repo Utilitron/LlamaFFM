@@ -764,6 +764,31 @@ public class LlamaModel implements AutoCloseable {
     }
     
     /**
+     * Whether the input goes through an encoder first, as in T5
+     */
+    public boolean hasEncoder() {
+        ensureNotClosed();
+        try {
+            return (boolean) LlamaBindings.llama_model_has_encoder.invoke(modelPtr);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read model architecture", t);
+        }
+    }
+    
+    /**
+     * The token that the output of an encoder model starts with
+     */
+    public int getDecoderStartToken() {
+        ensureNotClosed();
+        try {
+            int token = (int) LlamaBindings.llama_model_decoder_start_token.invoke(modelPtr);
+            return token >= 0 ? token : (int) LlamaBindings.llama_vocab_bos.invoke(vocabPtr());
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read decoder start token", t);
+        }
+    }
+    
+    /**
      * Tokenize a formatted prompt whose message text went through {@link #controlTokenGuard()}
      */
     public int[] tokenizeGuarded(String prompt) {
