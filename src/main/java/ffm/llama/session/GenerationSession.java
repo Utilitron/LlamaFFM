@@ -109,7 +109,7 @@ public class GenerationSession implements AutoCloseable {
         sampler.acceptPrompt(Arrays.stream(tokens).filter(t -> t >= 0).toArray());
         
         int next = projector.evaluate(context, prompt, cachePosition, 0, true);
-        cachedTokens = appendTokens(cachedTokens, Arrays.copyOf(tokens, next - cachePosition));
+        for (int i = 0; i < next - cachePosition; i++) appendToken(i < tokens.length ? tokens[i] : -1);
         int taken = next - cachePosition;
         cachePosition = next;
         if (promptTokens == 0) promptTokens = cachePosition;
@@ -454,8 +454,11 @@ public class GenerationSession implements AutoCloseable {
             if (maxTokens > 0) limit = Math.min(limit, maxTokens - generated);
             int[] draft = new int[0];
             if (limit > 0) {
-                int[] history = Arrays.copyOf(cachedTokens, cachedCount + 1);
-                history[cachedCount] = next;
+                // Images and audio have no tokens, so a drafter sees only the text after the last of them
+                int from = cachedCount;
+                while (from > 0 && cachedTokens[from - 1] >= 0) from--;
+                int[] history = Arrays.copyOfRange(cachedTokens, from, cachedCount + 1);
+                history[cachedCount - from] = next;
                 draft = drafter.draft(history, limit);
                 if (draft.length > limit) draft = Arrays.copyOf(draft, limit);
             }

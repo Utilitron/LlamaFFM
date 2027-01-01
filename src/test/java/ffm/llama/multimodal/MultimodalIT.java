@@ -6,6 +6,7 @@ import ffm.llama.context.LlamaContext;
 import ffm.llama.model.LlamaModel;
 import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.session.GenerationSession;
+import ffm.llama.speculative.NgramDrafter;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -108,8 +109,16 @@ class MultimodalIT extends IntegrationTestBase {
                 
                 assertEquals(prompt.getPositionCount(), session.prefill(projector, prompt));
                 assertEquals(prompt.getPositionCount(), session.getCachePosition());
-                String answer = session.generateToString(20).toLowerCase();
-                assertTrue(answer.contains("red"), answer);
+                String answer = session.generateToString(20);
+                assertTrue(answer.toLowerCase().contains("red"), answer);
+                
+                // Guesses see only the text after the image, and change nothing
+                try (LlamaContext other = new LlamaContext(model, config);
+                     GenerationSession guessing = GenerationSession.builder().model(model).context(other)
+                             .sampler(LlamaSampler.SamplerConfig.greedy()).drafter(new NgramDrafter(), 8).build()) {
+                    guessing.prefill(projector, prompt);
+                    assertEquals(answer, guessing.generateToString(20));
+                }
             }
         }
     }
