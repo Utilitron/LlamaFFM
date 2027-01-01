@@ -1003,6 +1003,22 @@ public class LlamaBindings {
                 MethodHandles.insertArguments(UNSUPPORTED, 0, problem));
     }
     
+    /** Get the handle without a check against llama.h, for a caller that handles the differences itself */
+    static MethodHandle bindUnchecked(String function, FunctionDescriptor descriptor) {
+        return linker.downcallHandle(lookup.find(function).orElseThrow(), descriptor);
+    }
+    
+    /** Check that the fields that the library's llama.h has in these structs are where LlamaFFM expects them */
+    static void requireSameFields(StructLayout... layouts) {
+        if (structs.header() == null) return;
+        for (StructLayout expected : layouts) {
+            if (!StructLayouts.agree(structs.header().struct(expected.name().orElseThrow()), expected)) {
+                throw new IllegalStateException("The loaded llama library has a different struct " + expected.name().orElseThrow()
+                        + ". It needs a newer version of LlamaFFM.");
+            }
+        }
+    }
+    
     private static Optional<String> difference(String function, FunctionDescriptor descriptor) {
         return structs.header() == null ? Optional.empty() : structs.header().difference(function, descriptor);
     }

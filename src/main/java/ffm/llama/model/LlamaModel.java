@@ -2,6 +2,7 @@ package ffm.llama.model;
 
 import ffm.llama.binding.AdapterBindings;
 import ffm.llama.binding.BackendBindings;
+import ffm.llama.binding.FileBindings;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.enums.DeviceType;
@@ -12,6 +13,8 @@ import ffm.llama.utils.ControlTokenGuard;
 import ffm.llama.utils.NativeMemoryUtils;
 import ffm.llama.utils.TemplateDetector;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -26,6 +29,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
@@ -58,6 +62,9 @@ public class LlamaModel implements AutoCloseable {
     private final long modelSizeBytes;
     private volatile ControlTokenGuard controlTokenGuard;
     
+    /** Only for a model that is part of a larger file. Lazy loading can read it later */
+    private NativeFile file;
+    
     /**
      * Load a model from disk with default configuration
      */
@@ -83,6 +90,22 @@ public class LlamaModel implements AutoCloseable {
      * @param modelConfig Model configuration (null = auto-detect and use defaults)
      */
     public LlamaModel(List<String> paths, ModelConfig modelConfig) {
+        this(paths, 0, modelConfig);
+    }
+    
+    /**
+     * Load a model that is part of a larger file
+     *
+     * @param path        The file
+     * @param offset      Where the GGUF data starts in it. To use mmap, the tensor data must be aligned to 32 bytes
+     * @param modelConfig Model configuration (null = auto-detect and use defaults)
+     */
+    public static LlamaModel fromPartOfFile(Path path, long offset, ModelConfig modelConfig) {
+        if (offset < 0) throw new IllegalArgumentException("Invalid offset: " + offset);
+        return new LlamaModel(List.of(path.toString()), offset, modelConfig);
+    }
+    
+    private LlamaModel(List<String> paths, long fileOffset, ModelConfig modelConfig) {
         if (paths.isEmpty()) throw new IllegalArgumentException("No model file given");
         String path = paths.getFirst();
         this.modelPath = path;
@@ -104,7 +127,10 @@ public class LlamaModel implements AutoCloseable {
             
             // Load the model
             MemorySegment rawPtr;
-            if (paths.size() == 1) {
+            if (fileOffset > 0) {
+                file = NativeFile.open(path, fileOffset);
+                rawPtr = (MemorySegment) FileBindings.llama_model_load_from_file_ptr.invoke(file.pointer(), modelParams);
+            } else if (paths.size() == 1) {
                 rawPtr = (MemorySegment) LlamaBindings.llama_model_load_from_file.invoke(modelArena.allocateFrom(path), modelParams);
             } else {
                 MemorySegment cPaths = modelArena.allocate(ValueLayout.ADDRESS, paths.size());
@@ -131,7 +157,7 @@ public class LlamaModel implements AutoCloseable {
                 this.nEmbd = (int) LlamaBindings.llama_model_n_embd.invoke(modelPtr);
                 this.nLayer = (int) LlamaBindings.llama_model_n_layer.invoke(modelPtr);
                 this.nParams = (long) LlamaBindings.llama_model_n_params.invoke(modelPtr);
-                long size = 0;
+                long size = -fileOffset;
                 for (String part : paths) size += Files.size(Path.of(part));
                 this.modelSizeBytes = size;
                 
@@ -148,6 +174,7 @@ public class LlamaModel implements AutoCloseable {
 
         } catch (Throwable t) {
             try { modelArena.close(); } catch (Exception ignored) {}
+            if (file != null) file.close();
             if (t instanceof UnsupportedOperationException unsupported) throw unsupported;
             throw new RuntimeException("Failed to load model", t);
         }
@@ -176,7 +203,7 @@ public class LlamaModel implements AutoCloseable {
             LlamaBindings.MODEL_USE_EXTRA_BUFTS.set(modelParams, 0L, (byte) (config.isRepackWeights() ? 1 : 0));
             LlamaBindings.MODEL_NO_HOST.set(modelParams, 0L, (byte) (config.isHostBuffers() ? 0 : 1));
             if (!config.getMetadataOverrides().isEmpty()) {
-                LlamaBindings.MODEL_KV_OVERRIDES.set(modelParams, 0L, metadataOverrides(config.getMetadataOverrides()));
+                LlamaBindings.MODEL_KV_OVERRIDES.set(modelParams, 0L, metadataOverrides(config.getMetadataOverrides(), modelArena));
             }
             if (config.getLoadProgress() != null) {
                 LlamaBindings.MODEL_PROGRESS_CALLBACK.set(modelParams, 0L, LlamaBindings.progressCallback(config.getLoadProgress(), modelArena));
@@ -242,9 +269,9 @@ public class LlamaModel implements AutoCloseable {
         }
     }
     
-    private MemorySegment metadataOverrides(Map<String, Object> overrides) {
+    static MemorySegment metadataOverrides(Map<String, Object> overrides, Arena arena) {
         // Zeroed, so the empty key of the last element ends the list
-        MemorySegment list = modelArena.allocate(LlamaBindings.KV_OVERRIDE_LAYOUT, overrides.size() + 1);
+        MemorySegment list = arena.allocate(LlamaBindings.KV_OVERRIDE_LAYOUT, overrides.size() + 1);
         long offset = 0;
         for (Map.Entry<String, Object> override : overrides.entrySet()) {
             MemorySegment entry = list.asSlice(offset, LlamaBindings.KV_OVERRIDE_LAYOUT);
@@ -764,6 +791,69 @@ public class LlamaModel implements AutoCloseable {
     }
     
     /**
+     * Write the model to a GGUF file, for example after training it. The model must be loaded with
+     * {@code ModelConfig.repackWeights(false)}, because llama.cpp cannot read weights back that it rearranged for the CPU.
+     *
+     * @param path The file to write, which must not exist yet
+     * @throws UnsupportedOperationException if llama.cpp cannot save this architecture
+     */
+    public void save(Path path) {
+        ensureNotClosed();
+        // It would end the program
+        if (modelConfig.isRepackWeights()) throw new IllegalStateException("Load the model with repackWeights(false) to save it");
+        String architecture = getMetadata("general.architecture");
+        if (!FileBindings.canSave(architecture)) {
+            throw new UnsupportedOperationException("The loaded llama.cpp build cannot save models of the architecture " + architecture);
+        }
+        // llama.cpp does not report errors, so find the likely ones first
+        try (Arena arena = Arena.ofConfined()) {
+            Files.createFile(path);
+            FileBindings.llama_model_save_to_file.invoke(modelPtr, arena.allocateFrom(path.toString()));
+            if (Files.size(path) == 0) {
+                Files.delete(path);
+                throw new IOException("Failed to write " + path);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to save model", t);
+        }
+    }
+    
+    /**
+     * Get the name of one file of a split model, such as {@code model-00002-of-00004.gguf}
+     *
+     * @param prefix Path and start of the name
+     * @param index  Number of the file, from 1
+     * @param count  Number of files
+     */
+    public static String splitPath(String prefix, int index, int count) {
+        if (index < 1 || index > count) throw new IllegalArgumentException("Invalid file " + index + " of " + count);
+        return splitName(FileBindings.llama_split_path, prefix, index, count)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid split: " + prefix));
+    }
+    
+    /**
+     * Get the start of the name of a split model, the opposite of {@link #splitPath}
+     *
+     * @return empty if the path does not belong to this file number and count
+     */
+    public static Optional<String> splitPrefix(String path, int index, int count) {
+        return splitName(FileBindings.llama_split_prefix, path, index, count);
+    }
+    
+    private static Optional<String> splitName(MethodHandle function, String text, int index, int count) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment input = arena.allocateFrom(text);
+            MemorySegment result = arena.allocate(input.byteSize() + 64);
+            int length = (int) function.invoke(result, result.byteSize(), input, index - 1, count);
+            return length > 0 ? Optional.of(result.getString(0)) : Optional.empty();
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read the split name", t);
+        }
+    }
+    
+    /**
      * Whether the input goes through an encoder first, as in T5
      */
     public boolean hasEncoder() {
@@ -967,6 +1057,7 @@ public class LlamaModel implements AutoCloseable {
             // Log but don't throw - we're in cleanup
             System.err.println("Warning: Failed to free model: " + t.getMessage());
         } finally {
+            if (file != null) file.close();
             try { modelArena.close(); } catch (Exception ignored) {}
         }
     }
