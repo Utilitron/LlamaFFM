@@ -133,6 +133,20 @@ public final class MultimodalProjector implements AutoCloseable {
     }
     
     /**
+     * @return whether the projector takes audio as it arrives, through an {@link AudioStream}
+     * @throws UnsupportedOperationException if libmtmd is older than b13741
+     */
+    public boolean supportsAudioStream() {
+        try {
+            return (boolean) MtmdBindings.mtmd_support_audio_stream.invokeExact(ptr());
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+    
+    /**
      * @return whether llama.cpp can read videos for this projector with ffmpeg: it has vision, and libmtmd is built with
      * {@code MTMD_VIDEO}. With a {@link VideoDecoder} of the application's own, any projector with vision reads videos
      * @throws UnsupportedOperationException if libmtmd is older than b13741

@@ -468,6 +468,17 @@ Media video = Media.fromFile(projector, Path.of("clip.mp4"), VideoOptions.defaul
 
 llama.cpp reads videos with ffmpeg, which must be installed, with a `libmtmd` built with `MTMD_VIDEO`. `projector.supportsVideo()` tells whether it is. Without ffmpeg, pass your own `VideoDecoder` with `VideoOptions.withDecoder`, and llama.cpp asks it for the frames. The frames are read while the prompt is tokenized, so a video goes into one prompt only. `Media.probe(bytes, options)` tells what a file holds, and its size and length, without decoding it.
 
+Some models write down speech as it arrives, such as LFM3-Audio, Voxtral Realtime, Gemma 4 and VibeVoice ASR. `projector.supportsAudioStream()` tells whether a projector can. `LiveTranscriber` runs it as llama.cpp's server does:
+
+```java
+try (LiveTranscriber live = new LiveTranscriber(projector, context)) {
+    while (recording) System.out.print(live.push(nextSamples()));   // at projector.getAudioSampleRate()
+    System.out.print(live.finish());
+}
+```
+
+`pause()` writes down what was said so far and takes more audio after it. `AudioResampler` changes a microphone's rate, such as 48 kHz, to the projector's. `AudioStream` is the lower-level stream, for other uses. For an audio file, `TranscriptionPrompt.of(model, language, seconds, context)` gives the prompt that llama.cpp uses for the model, such as `Perform ASR in German.` for LFM3-Audio.
+
 Models that read images with non-causal attention, such as Gemma 3, need a physical batch as large as an image's tokens. A model that places image tokens in two dimensions, such as Qwen2-VL, takes more positions than tokens, which `MediaPrompt.getPositionCount()` reports.
 
 ## Spring AI
