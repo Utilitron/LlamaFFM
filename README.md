@@ -410,6 +410,26 @@ try (LlamaModel small = new LlamaModel("qwen2.5-0.5b-instruct-q4_k_m.gguf", conf
 
 The 4096 is the draft model's context size. Another constructor takes a whole `ModelConfig` and how sure the draft model must be to keep guessing, 0.75 by default. Recurrent and hybrid models such as Mamba, encoder models, and sampling on the GPU can't be used with a drafter. On a CPU a draft model usually costs as much as it saves unless it is much smaller than the main model.
 
+### Chat Templates (1.1.0)
+
+`ChatTemplate` renders a model's own Jinja chat template the way llama.cpp does, with a Java port of llama.cpp's template engine. It reads messages, tools, earlier tool calls and reasoning, and no extra library is needed.
+
+```java
+ChatTemplate template = ChatTemplate.of(model);
+ChatPrompt prompt = template.apply(ChatRequest.builder()
+        .message(Message.system("You are terse."))
+        .message(Message.user("What's the weather in Paris?"))
+        .tool(new ChatTool("get_weather", "Get the weather in a city",
+                "{\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}}}"))
+        .enableThinking(false)
+        .build());
+session.prefill(prompt.tokenize(model));
+```
+
+`tokenize` reads special tokens only in the template's own text, so a user who types `<|im_end|>` can't end their turn early. `template.getCaps()` tells what the template supports, such as tools or a system role. Where a template lacks something, LlamaFFM makes the same fixes as llama.cpp, such as joining the system message into the first user message. `ffm.llama.jinja.Template` renders any other Jinja template.
+
+LlamaFFM does not yet read tool calls and reasoning back out of the model's answer. It also lacks llama.cpp's own changes to the prompt for about 20 model families, such as GPT-OSS, Kimi K2 and Gemma 4, so the prompt for those can still differ from llama.cpp's.
+
 ---
 
 ## Spring AI
