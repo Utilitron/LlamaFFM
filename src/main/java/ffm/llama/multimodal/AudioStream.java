@@ -1,6 +1,7 @@
 package ffm.llama.multimodal;
 
 import ffm.llama.binding.MtmdBindings;
+import ffm.llama.utils.NativeCalls;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -56,10 +57,8 @@ public final class AudioStream implements AutoCloseable {
             AudioStream stream = new AudioStream(handle, projector.getModel().getArchitecture().inputEmbeddingSize(), step);
             stream.keep = promptArena;
             return stream;
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException("Failed to open the audio stream", t);
+            throw NativeCalls.failure("Failed to open the audio stream", t, IllegalStateException::new);
         }
     }
     
@@ -87,10 +86,8 @@ public final class AudioStream implements AutoCloseable {
         try (Arena arena = Arena.ofConfined()) {
             int result = (int) MtmdBindings.mtmd_audio_stream_push.invokeExact(ptr(), arena.allocateFrom(ValueLayout.JAVA_FLOAT, samples), (long) samples.length);
             return result == 0;
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("AudioStream.push failed", t, IllegalStateException::new);
         }
     }
     
@@ -104,7 +101,7 @@ public final class AudioStream implements AutoCloseable {
         try {
             return (int) MtmdBindings.mtmd_audio_stream_flush.invokeExact(ptr(), end) == 0;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("AudioStream.flush failed", t, IllegalStateException::new);
         }
     }
     
@@ -120,10 +117,8 @@ public final class AudioStream implements AutoCloseable {
             int result = (int) MtmdBindings.mtmd_audio_stream_step.invokeExact(ptr(), lastToken);
             if (result == -2) throw new IllegalStateException("The audio stream failed; enable logging to see why");
             return result;
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("AudioStream.step failed", t, IllegalStateException::new);
         }
     }
     
@@ -133,7 +128,7 @@ public final class AudioStream implements AutoCloseable {
             MemorySegment data = (MemorySegment) MtmdBindings.mtmd_audio_stream_get_output_embd.invokeExact(ptr());
             return data.reinterpret((long) rows * embeddingSize * Float.BYTES).toArray(ValueLayout.JAVA_FLOAT);
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("AudioStream.getRows failed", t, IllegalStateException::new);
         }
     }
     
@@ -142,7 +137,7 @@ public final class AudioStream implements AutoCloseable {
         try {
             return (boolean) MtmdBindings.mtmd_audio_stream_is_seq_start.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("AudioStream.isSequenceStart failed", t, IllegalStateException::new);
         }
     }
     
@@ -151,7 +146,7 @@ public final class AudioStream implements AutoCloseable {
         try {
             return (long) MtmdBindings.mtmd_audio_stream_get_n_rows.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("AudioStream.getRowCount failed", t, IllegalStateException::new);
         }
     }
     
@@ -160,7 +155,7 @@ public final class AudioStream implements AutoCloseable {
         try {
             return (long) MtmdBindings.mtmd_audio_stream_get_n_rows_flushed.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("AudioStream.getFlushedRowCount failed", t, IllegalStateException::new);
         }
     }
     
@@ -175,7 +170,7 @@ public final class AudioStream implements AutoCloseable {
         try {
             MtmdBindings.mtmd_audio_stream_free.invokeExact(handle);
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("AudioStream.close failed", t, IllegalStateException::new);
         }
     }
 }

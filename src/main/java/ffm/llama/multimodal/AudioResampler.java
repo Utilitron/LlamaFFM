@@ -1,6 +1,7 @@
 package ffm.llama.multimodal;
 
 import ffm.llama.binding.MtmdBindings;
+import ffm.llama.utils.NativeCalls;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -22,10 +23,8 @@ public final class AudioResampler implements AutoCloseable {
         if (rateIn <= 0 || rateOut <= 0) throw new IllegalArgumentException("Rates must be positive");
         try {
             handle = (MemorySegment) MtmdBindings.mtmd_helper_resampler_init.invokeExact(rateIn, rateOut);
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Creating the AudioResampler failed", t, IllegalStateException::new);
         }
         if (handle.equals(MemorySegment.NULL)) throw new IllegalArgumentException("llama.cpp cannot resample " + rateIn + " Hz to " + rateOut + " Hz");
     }
@@ -40,10 +39,8 @@ public final class AudioResampler implements AutoCloseable {
             if (n < 0) throw new IllegalStateException("llama.cpp could not resample the audio");
             if (n == 0) return new float[0];
             return out.get(ValueLayout.ADDRESS, 0).reinterpret(n * Float.BYTES).toArray(ValueLayout.JAVA_FLOAT);
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("AudioResampler.process failed", t, IllegalStateException::new);
         }
     }
     
@@ -53,7 +50,7 @@ public final class AudioResampler implements AutoCloseable {
         try {
             MtmdBindings.mtmd_helper_resampler_free.invokeExact(handle);
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("AudioResampler.close failed", t, IllegalStateException::new);
         }
     }
 }

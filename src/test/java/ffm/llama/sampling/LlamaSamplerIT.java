@@ -146,7 +146,7 @@ class LlamaSamplerIT extends IntegrationTestBase {
     void shouldRequireVocabulary() {
         RuntimeException error = assertThrows(RuntimeException.class,
                 () -> new LlamaSampler(greedy().penalties(Penalties.repeat(1.1f)).build(), null));
-        assertTrue(error.getCause().getMessage().contains("vocabulary"), error.toString());
+        assertTrue(error.getMessage().contains("vocabulary"), error.toString());
     }
     
     @Test

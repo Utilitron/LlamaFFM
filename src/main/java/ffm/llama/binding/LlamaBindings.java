@@ -1,6 +1,7 @@
 package ffm.llama.binding;
 
 import ffm.llama.config.LoadProgress;
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.NativeMemoryUtils;
 
 import java.lang.foreign.*;
@@ -46,7 +47,7 @@ public class LlamaBindings {
             LlamaLoader.loadBackends();
             
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to initialize native llama bindings: " + t.getMessage(), t);
+            throw NativeCalls.failure("Failed to initialize native llama bindings: " + t.getMessage(), t);
         }
     }
     
@@ -993,7 +994,7 @@ public class LlamaBindings {
             );
             
         } catch (Throwable e) {
-            throw new RuntimeException("Failed to initialize LlamaBindings", e);
+            throw NativeCalls.failure("Failed to initialize LlamaBindings", e);
         }
     }
     
@@ -1038,14 +1039,14 @@ public class LlamaBindings {
         return structs.header() == null ? Optional.empty() : structs.header().difference(function, descriptor);
     }
     
-    /**
-     * Whether the loaded library has a function. Builds of llama.cpp differ in what they offer
-     */
     /** The address of a function of llama.cpp, for passing it to another one */
     static MemorySegment address(String function) {
         return lookup.find(function).orElseThrow();
     }
     
+    /**
+     * Whether the loaded library has a function. Builds of llama.cpp differ in what they offer
+     */
     public static boolean has(String function) {
         return lookup.find(function).isPresent();
     }
@@ -1104,7 +1105,7 @@ public class LlamaBindings {
             if (!LlamaLoader.isLoaded()) LlamaLoader.load();
             llama_backend_init.invoke();
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to initialize llama backend", t);
+            throw NativeCalls.failure("Failed to initialize llama backend", t);
         }
     }
     
@@ -1116,7 +1117,7 @@ public class LlamaBindings {
         try {
             llama_backend_free.invoke();
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to free llama backend", t);
+            throw NativeCalls.failure("Failed to free llama backend", t);
         }
     }
     
@@ -1141,7 +1142,7 @@ public class LlamaBindings {
             MemorySegment name = (MemorySegment) ggml_type_name.invoke(typeId);
             return name.address() == 0L ? "none" : NativeMemoryUtils.readCString(name);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get name of ggml type " + typeId, t);
+            throw NativeCalls.failure("Failed to get name of ggml type " + typeId, t);
         }
     }
     
@@ -1157,7 +1158,7 @@ public class LlamaBindings {
         try {
             return (MemorySegment) linker.downcallHandle(address, FunctionDescriptor.of(ValueLayout.ADDRESS)).invoke();
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get the CPU buffer type", t);
+            throw NativeCalls.failure("Failed to get the CPU buffer type", t);
         }
     }
     

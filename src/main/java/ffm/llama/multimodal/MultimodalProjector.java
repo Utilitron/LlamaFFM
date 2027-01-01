@@ -4,6 +4,7 @@ import ffm.llama.binding.BackendBindings;
 import ffm.llama.binding.MtmdBindings;
 import ffm.llama.context.LlamaContext;
 import ffm.llama.model.LlamaModel;
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.NativeMemoryUtils;
 
 import java.lang.foreign.Arena;
@@ -67,10 +68,8 @@ public final class MultimodalProjector implements AutoCloseable {
             if (config.batchMaxTokens() > 0) MtmdBindings.BATCH_MAX_TOKENS.set(params, 0L, config.batchMaxTokens());
             
             handle = (MemorySegment) MtmdBindings.mtmd_init_from_file.invokeExact(arena.allocateFrom(path), model.ptr(), params);
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException("Failed to load the projector " + path, t);
+            throw NativeCalls.failure("Failed to load the projector " + path, t, IllegalStateException::new);
         }
         if (handle.equals(MemorySegment.NULL)) {
             throw new IllegalStateException("llama.cpp could not load the projector " + path
@@ -85,10 +84,8 @@ public final class MultimodalProjector implements AutoCloseable {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment caps = (MemorySegment) MtmdBindings.mtmd_get_cap_from_file.invokeExact((SegmentAllocator) arena, arena.allocateFrom(path));
             return new Capabilities(caps.get(ValueLayout.JAVA_BOOLEAN, 0), caps.get(ValueLayout.JAVA_BOOLEAN, 1), caps.get(ValueLayout.JAVA_BOOLEAN, 2));
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("MultimodalProjector.capabilities failed", t, IllegalStateException::new);
         }
     }
     
@@ -103,7 +100,7 @@ public final class MultimodalProjector implements AutoCloseable {
         try {
             return NativeMemoryUtils.readCString((MemorySegment) MtmdBindings.mtmd_default_marker.invokeExact());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("MultimodalProjector.defaultMarker failed", t, IllegalStateException::new);
         }
     }
     
@@ -112,7 +109,7 @@ public final class MultimodalProjector implements AutoCloseable {
         try {
             return NativeMemoryUtils.readCString((MemorySegment) MtmdBindings.mtmd_get_marker.invokeExact(ptr()));
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("MultimodalProjector.getMarker failed", t, IllegalStateException::new);
         }
     }
     
@@ -120,7 +117,7 @@ public final class MultimodalProjector implements AutoCloseable {
         try {
             return (boolean) MtmdBindings.mtmd_support_vision.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("MultimodalProjector.supportsVision failed", t, IllegalStateException::new);
         }
     }
     
@@ -128,7 +125,7 @@ public final class MultimodalProjector implements AutoCloseable {
         try {
             return (boolean) MtmdBindings.mtmd_support_audio.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("MultimodalProjector.supportsAudio failed", t, IllegalStateException::new);
         }
     }
     
@@ -139,10 +136,8 @@ public final class MultimodalProjector implements AutoCloseable {
     public boolean supportsAudioStream() {
         try {
             return (boolean) MtmdBindings.mtmd_support_audio_stream.invokeExact(ptr());
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("MultimodalProjector.supportsAudioStream failed", t, IllegalStateException::new);
         }
     }
     
@@ -156,10 +151,8 @@ public final class MultimodalProjector implements AutoCloseable {
             MemorySegment caps = (MemorySegment) MtmdBindings.mtmd_helper_get_capabilities.invokeExact(
                     (SegmentAllocator) arena, model.ptr(), ptr());
             return caps.get(ValueLayout.JAVA_BOOLEAN, 3);
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("MultimodalProjector.supportsVideo failed", t, IllegalStateException::new);
         }
     }
     
@@ -168,7 +161,7 @@ public final class MultimodalProjector implements AutoCloseable {
         try {
             return (int) MtmdBindings.mtmd_get_audio_sample_rate.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("MultimodalProjector.getAudioSampleRate failed", t, IllegalStateException::new);
         }
     }
     
@@ -180,7 +173,7 @@ public final class MultimodalProjector implements AutoCloseable {
         try {
             return (boolean) MtmdBindings.mtmd_decode_use_mrope.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("MultimodalProjector.usesMrope failed", t, IllegalStateException::new);
         }
     }
     
@@ -214,10 +207,8 @@ public final class MultimodalProjector implements AutoCloseable {
                         : "llama.cpp could not prepare the media (code " + result + "); enable logging to see why");
             }
             return new MediaPrompt(chunks);
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException("Failed to tokenize the prompt", t);
+            throw NativeCalls.failure("Failed to tokenize the prompt", t, IllegalStateException::new);
         }
     }
     
@@ -243,10 +234,8 @@ public final class MultimodalProjector implements AutoCloseable {
                 throw new IllegalStateException("llama.cpp could not read the prompt (code " + result + "); enable logging to see why");
             }
             return next.get(ValueLayout.JAVA_INT, 0);
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException("Failed to read the prompt", t);
+            throw NativeCalls.failure("Failed to read the prompt", t, IllegalStateException::new);
         }
     }
     
@@ -266,7 +255,7 @@ public final class MultimodalProjector implements AutoCloseable {
         try {
             MtmdBindings.mtmd_free.invokeExact(handle);
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("MultimodalProjector.close failed", t, IllegalStateException::new);
         }
     }
     

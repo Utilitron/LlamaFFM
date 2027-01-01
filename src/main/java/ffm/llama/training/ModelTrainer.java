@@ -9,6 +9,7 @@ import ffm.llama.enums.KVCacheType;
 import ffm.llama.enums.LoadMode;
 import ffm.llama.enums.TensorType;
 import ffm.llama.model.LlamaModel;
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.NativeMemoryUtils;
 
 import java.lang.foreign.*;
@@ -132,10 +133,8 @@ public final class ModelTrainer {
                 TrainingBindings.ggml_opt_result_reset.invoke(evalResult);
             }
             return results;
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Training failed", t);
+            throw NativeCalls.failure("Training failed", t);
         } finally {
             try {
                 if (trainResult.address() != 0) TrainingBindings.ggml_opt_result_free.invoke(trainResult);
