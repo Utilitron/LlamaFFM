@@ -1,0 +1,235 @@
+package ffm.llama.binding;
+
+import java.lang.foreign.*;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.invoke.VarHandle;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static java.lang.foreign.MemoryLayout.PathElement.groupElement;
+import static java.lang.foreign.ValueLayout.*;
+
+/**
+ * Bindings for libmtmd, the library of llama.cpp that turns images and audio into input for a model.
+ * <p>It is a separate file next to the llama library. The first of these that exists is used:
+ * the file that the environment variable <code>LLAMA_MTMD_PATH</code> names, the one in the directory
+ * of the loaded llama library, and then the system's usual search.
+ * <p>Builds from b10660 on are supported. Older builds lay out their structs differently.
+ */
+public final class MtmdBindings {
+    
+    static {
+        LlamaBindings.init();
+    }
+    
+    private static final Linker LINKER = Linker.nativeLinker();
+    private static final SymbolLookup LOOKUP;
+    private static final String PROBLEM;
+    
+    static {
+        SymbolLookup lookup = null;
+        String problem = null;
+        try {
+            lookup = open();
+            if (lookup.find("mtmd_helper_init_opt_default").isEmpty()) {
+                problem = "The loaded libmtmd is older than b10660, which LlamaFFM needs for images and audio";
+                lookup = null;
+            }
+        } catch (IllegalArgumentException e) {
+            problem = "libmtmd was not found: " + e.getMessage()
+                    + ". It comes with llama.cpp's releases. Put it next to the llama library, or set LLAMA_MTMD_PATH to it";
+        }
+        LOOKUP = lookup;
+        PROBLEM = problem;
+    }
+    
+    private static final MethodHandle THROW;
+    
+    static {
+        try {
+            THROW = MethodHandles.lookup().findStatic(MtmdBindings.class, "unsupported",
+                    MethodType.methodType(void.class, String.class));
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+    
+    /** mtmd_context_params, the same from b10660 to at least b13876 */
+    public static final StructLayout CONTEXT_PARAMS = MemoryLayout.structLayout(
+            JAVA_BOOLEAN.withName("use_gpu"),
+            MemoryLayout.paddingLayout(7),
+            ADDRESS.withName("device"),
+            JAVA_BOOLEAN.withName("print_timings"),
+            MemoryLayout.paddingLayout(3),
+            JAVA_INT.withName("n_threads"),
+            ADDRESS.withName("image_marker"),
+            ADDRESS.withName("media_marker"),
+            JAVA_INT.withName("flash_attn_type"),
+            JAVA_BOOLEAN.withName("warmup"),
+            MemoryLayout.paddingLayout(3),
+            JAVA_INT.withName("image_min_tokens"),
+            JAVA_INT.withName("image_max_tokens"),
+            ADDRESS.withName("cb_eval"),
+            ADDRESS.withName("cb_eval_user_data"),
+            JAVA_INT.withName("batch_max_tokens"),
+            MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("progress_callback"),
+            ADDRESS.withName("progress_callback_user_data")
+    ).withName("mtmd_context_params");
+    
+    public static final VarHandle USE_GPU = field("use_gpu");
+    public static final VarHandle DEVICE = field("device");
+    public static final VarHandle PRINT_TIMINGS = field("print_timings");
+    public static final VarHandle N_THREADS = field("n_threads");
+    public static final VarHandle MEDIA_MARKER = field("media_marker");
+    public static final VarHandle FLASH_ATTN_TYPE = field("flash_attn_type");
+    public static final VarHandle WARMUP = field("warmup");
+    public static final VarHandle IMAGE_MIN_TOKENS = field("image_min_tokens");
+    public static final VarHandle IMAGE_MAX_TOKENS = field("image_max_tokens");
+    public static final VarHandle BATCH_MAX_TOKENS = field("batch_max_tokens");
+    
+    /**
+     * mtmd_helper_init_opt. Its size changes between builds, so LlamaFFM only passes on the build's own defaults,
+     * in room for more than any build uses. The fields that a build does not write stay zero, their default
+     */
+    public static final StructLayout HELPER_INIT_OPT = MemoryLayout.structLayout(
+            MemoryLayout.sequenceLayout(32, JAVA_LONG).withName("bytes")).withName("mtmd_helper_init_opt");
+    
+    /** mtmd_helper_bitmap_wrapper */
+    public static final StructLayout BITMAP_WRAPPER = MemoryLayout.structLayout(
+            ADDRESS.withName("bitmap"), ADDRESS.withName("video_ctx")).withName("mtmd_helper_bitmap_wrapper");
+    
+    /** mtmd_input_text */
+    public static final StructLayout INPUT_TEXT = MemoryLayout.structLayout(
+            ADDRESS.withName("text"),
+            JAVA_LONG.withName("text_len"),
+            JAVA_BOOLEAN.withName("add_special"),
+            JAVA_BOOLEAN.withName("parse_special"),
+            MemoryLayout.paddingLayout(6)).withName("mtmd_input_text");
+    
+    /** mtmd_caps */
+    public static final StructLayout CAPS = MemoryLayout.structLayout(
+            JAVA_BOOLEAN.withName("inp_vision"), JAVA_BOOLEAN.withName("inp_audio"), JAVA_BOOLEAN.withName("gen_audio"))
+            .withName("mtmd_caps");
+    
+    public static final MethodHandle mtmd_default_marker = bind("mtmd_default_marker", FunctionDescriptor.of(ADDRESS));
+    public static final MethodHandle mtmd_context_params_default = bind("mtmd_context_params_default", FunctionDescriptor.of(CONTEXT_PARAMS));
+    public static final MethodHandle mtmd_init_from_file = bind("mtmd_init_from_file",
+            FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, CONTEXT_PARAMS));
+    public static final MethodHandle mtmd_free = bind("mtmd_free", FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle mtmd_decode_use_mrope = bind("mtmd_decode_use_mrope", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+    public static final MethodHandle mtmd_support_vision = bind("mtmd_support_vision", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+    public static final MethodHandle mtmd_support_audio = bind("mtmd_support_audio", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+    public static final MethodHandle mtmd_get_audio_sample_rate = bind("mtmd_get_audio_sample_rate", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    public static final MethodHandle mtmd_get_marker = bind("mtmd_get_marker", FunctionDescriptor.of(ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_get_cap_from_file = bind("mtmd_get_cap_from_file", FunctionDescriptor.of(CAPS, ADDRESS));
+    
+    public static final MethodHandle mtmd_bitmap_init = bind("mtmd_bitmap_init", FunctionDescriptor.of(ADDRESS, JAVA_INT, JAVA_INT, ADDRESS));
+    public static final MethodHandle mtmd_bitmap_init_from_audio = bind("mtmd_bitmap_init_from_audio",
+            FunctionDescriptor.of(ADDRESS, JAVA_LONG, ADDRESS));
+    public static final MethodHandle mtmd_bitmap_get_nx = bind("mtmd_bitmap_get_nx", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    public static final MethodHandle mtmd_bitmap_get_ny = bind("mtmd_bitmap_get_ny", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    public static final MethodHandle mtmd_bitmap_get_data = bind("mtmd_bitmap_get_data", FunctionDescriptor.of(ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_bitmap_get_n_bytes = bind("mtmd_bitmap_get_n_bytes", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+    public static final MethodHandle mtmd_bitmap_is_audio = bind("mtmd_bitmap_is_audio", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+    public static final MethodHandle mtmd_bitmap_free = bind("mtmd_bitmap_free", FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle mtmd_bitmap_get_id = bind("mtmd_bitmap_get_id", FunctionDescriptor.of(ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_bitmap_set_id = bind("mtmd_bitmap_set_id", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS));
+    
+    public static final MethodHandle mtmd_input_chunks_init = bind("mtmd_input_chunks_init", FunctionDescriptor.of(ADDRESS));
+    public static final MethodHandle mtmd_input_chunks_size = bind("mtmd_input_chunks_size", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+    public static final MethodHandle mtmd_input_chunks_get = bind("mtmd_input_chunks_get", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
+    public static final MethodHandle mtmd_input_chunks_free = bind("mtmd_input_chunks_free", FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle mtmd_input_chunk_get_type = bind("mtmd_input_chunk_get_type", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    public static final MethodHandle mtmd_input_chunk_get_tokens_text = bind("mtmd_input_chunk_get_tokens_text",
+            FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_input_chunk_get_n_tokens = bind("mtmd_input_chunk_get_n_tokens", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+    public static final MethodHandle mtmd_input_chunk_get_n_pos = bind("mtmd_input_chunk_get_n_pos", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    public static final MethodHandle mtmd_input_chunk_get_id = bind("mtmd_input_chunk_get_id", FunctionDescriptor.of(ADDRESS, ADDRESS));
+    
+    public static final MethodHandle mtmd_tokenize = bind("mtmd_tokenize",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG));
+    public static final MethodHandle mtmd_encode_chunk = bind("mtmd_encode_chunk", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_get_output_embd = bind("mtmd_get_output_embd", FunctionDescriptor.of(ADDRESS, ADDRESS));
+    
+    public static final MethodHandle mtmd_helper_init_opt_default = bind("mtmd_helper_init_opt_default", FunctionDescriptor.of(HELPER_INIT_OPT));
+    public static final MethodHandle mtmd_helper_bitmap_init_from_file = bind("mtmd_helper_bitmap_init_from_file",
+            FunctionDescriptor.of(BITMAP_WRAPPER, ADDRESS, ADDRESS, JAVA_BOOLEAN, HELPER_INIT_OPT));
+    public static final MethodHandle mtmd_helper_bitmap_init_from_buf = bind("mtmd_helper_bitmap_init_from_buf",
+            FunctionDescriptor.of(BITMAP_WRAPPER, ADDRESS, ADDRESS, JAVA_LONG, JAVA_BOOLEAN, HELPER_INIT_OPT));
+    public static final MethodHandle mtmd_helper_video_free = bind("mtmd_helper_video_free", FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle mtmd_helper_get_n_tokens = bind("mtmd_helper_get_n_tokens", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+    public static final MethodHandle mtmd_helper_get_n_pos = bind("mtmd_helper_get_n_pos", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    public static final MethodHandle mtmd_helper_eval_chunks = bind("mtmd_helper_eval_chunks",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_BOOLEAN, ADDRESS));
+    
+    static {
+        // Send libmtmd's messages through the same logger as llama.cpp's
+        MemorySegment logger = LlamaBindings.logStub();
+        if (LOOKUP != null && logger != null) {
+            try {
+                bind("mtmd_helper_log_set", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS)).invokeExact(logger, MemorySegment.NULL);
+            } catch (Throwable t) {
+                System.err.println("[WARN] Failed to install the libmtmd logger: " + t);
+            }
+        }
+    }
+    
+    private MtmdBindings() {}
+    
+    /** @return whether libmtmd could be loaded */
+    public static boolean isAvailable() {
+        return PROBLEM == null;
+    }
+    
+    /** @throws UnsupportedOperationException if libmtmd could not be loaded, with the reason */
+    public static void require() {
+        if (PROBLEM != null) throw new UnsupportedOperationException(PROBLEM);
+    }
+    
+    private static SymbolLookup open() {
+        String path = System.getenv("LLAMA_MTMD_PATH");
+        if (path != null) return SymbolLookup.libraryLookup(Path.of(path), Arena.global());
+        
+        Path directory = LlamaLoader.directory();
+        if (directory != null) {
+            for (String name : candidates()) {
+                Path file = directory.resolve(name);
+                if (Files.exists(file)) return SymbolLookup.libraryLookup(file, Arena.global());
+            }
+        }
+        return SymbolLookup.libraryLookup(System.mapLibraryName("mtmd"), Arena.global());
+    }
+    
+    private static List<String> candidates() {
+        List<String> names = new ArrayList<>(List.of(System.mapLibraryName("mtmd")));
+        // Linux and macOS builds name the file with its version
+        for (int version = 0; version <= 3; version++) {
+            names.add("libmtmd.so." + version);
+            names.add("libmtmd." + version + ".dylib");
+        }
+        return names;
+    }
+    
+    private static VarHandle field(String name) {
+        return CONTEXT_PARAMS.varHandle(groupElement(name));
+    }
+    
+    private static MethodHandle bind(String function, FunctionDescriptor descriptor) {
+        MemorySegment address = LOOKUP == null ? null : LOOKUP.find(function).orElse(null);
+        if (address != null) return LINKER.downcallHandle(address, descriptor);
+        String problem = PROBLEM != null ? PROBLEM : "The loaded libmtmd has no " + function;
+        // Same type as the real handle, so callers need no special case
+        var type = LINKER.downcallHandle(descriptor).type().dropParameterTypes(0, 1);
+        return MethodHandles.foldArguments(MethodHandles.empty(type),
+                MethodHandles.insertArguments(THROW, 0, problem));
+    }
+    
+    private static void unsupported(String problem) {
+        throw new UnsupportedOperationException(problem);
+    }
+}

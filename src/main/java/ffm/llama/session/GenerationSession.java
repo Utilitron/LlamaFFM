@@ -7,6 +7,8 @@ import ffm.llama.config.ModelConfig;
 import ffm.llama.context.LlamaContext;
 import ffm.llama.exception.InferenceException;
 import ffm.llama.model.*;
+import ffm.llama.multimodal.MediaPrompt;
+import ffm.llama.multimodal.MultimodalProjector;
 import ffm.llama.context.state.CachedContextState;
 import ffm.llama.context.state.ContextStateManager;
 import ffm.llama.sampling.LlamaSampler;
@@ -64,6 +66,47 @@ public class GenerationSession implements AutoCloseable {
     
     public static Builder builder() {
         return new Builder();
+    }
+    
+    /**
+     * Prefill the context with a prompt that holds images or audio, after any text already in it.
+     * The projector must belong to this session's model. Models that read images with non-causal
+     * attention, such as Gemma 3, need the context's physical batch size to hold a whole image.
+     *
+     * @return the number of positions that the prompt took
+     * @throws IllegalStateException if the session is closed, or the prompt does not fit
+     */
+    public int prefill(MultimodalProjector projector, MediaPrompt prompt) {
+        ensureNotClosed();
+        if (projector.getModel() != model) throw new IllegalArgumentException("The projector belongs to another model");
+        if (model.hasEncoder()) throw new IllegalStateException("Models with an encoder cannot take images or audio");
+        
+        int positions = prompt.getPositionCount();
+        int contextSize = context.getModelConfig().getContextSize();
+        if (cachePosition + Math.max(positions, prompt.getTokenCount()) > contextSize) {
+            throw new IllegalStateException(String.format("Prefill would exceed context window: position=%d + positions=%d > context=%d",
+                    cachePosition, positions, contextSize));
+        }
+        
+        long startNanos = System.nanoTime();
+        // Media take positions without tokens; -1 keeps them apart from any real token
+        int[] tokens = new int[positions];
+        Arrays.fill(tokens, -1);
+        int at = 0;
+        for (MediaPrompt.Chunk chunk : prompt.getChunks()) {
+            if (chunk.type() == MediaPrompt.ChunkType.TEXT) System.arraycopy(chunk.tokens(), 0, tokens, at, chunk.tokens().length);
+            at += chunk.positionCount();
+        }
+        sampler.acceptPrompt(Arrays.stream(tokens).filter(t -> t >= 0).toArray());
+        
+        int next = projector.evaluate(context, prompt, cachePosition, 0, true);
+        cachedTokens = appendTokens(cachedTokens, Arrays.copyOf(tokens, next - cachePosition));
+        int taken = next - cachePosition;
+        cachePosition = next;
+        if (promptTokens == 0) promptTokens = cachePosition;
+        readyToSample = true;
+        metrics.recordPrefill(prompt.getTokenCount(), System.nanoTime() - startNanos);
+        return taken;
     }
     
     /**

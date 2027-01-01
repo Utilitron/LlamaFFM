@@ -379,6 +379,24 @@ context.setAbortCheck(() -> cancelled.get());
 
 ---
 
+### Images and Audio (1.1.0)
+
+Models that see or hear come with a second file, the projector, usually named `mmproj-*.gguf`. It needs llama.cpp's `libmtmd`, which the LlamaFFM jar includes. With your own build, it is found next to the llama library, or set `LLAMA_MTMD_PATH`. Builds from b10660 on work.
+
+```java
+try (MultimodalProjector projector = new MultimodalProjector(model, "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf");
+     Media image = Media.fromFile(projector, Path.of("photo.jpg"));
+     MediaPrompt prompt = projector.tokenize(
+             "<|im_start|>User:" + projector.getMarker() + "What is in this picture?<end_of_utterance>\nAssistant:", image)) {
+    session.prefill(projector, prompt);
+    System.out.println(session.generateToString(100));
+}
+```
+
+Each marker in the text is replaced by the next image or audio. The prompt has to follow the model's own chat format. `Media.fromFile` reads JPEG, PNG, GIF, BMP, TGA and PNM images, and WAV, MP3 and FLAC audio. `Media.fromRgb` and `Media.fromAudio` take pixels or samples instead. `MultimodalProjector.capabilities(path)` tells what a projector file can do without loading it.
+
+Models that read images with non-causal attention, such as Gemma 3, need a physical batch as large as an image's tokens. A model that places image tokens in two dimensions, such as Qwen2-VL, takes more positions than tokens, which `MediaPrompt.getPositionCount()` reports.
+
 ## Spring AI
 
 [LlamaFFM-SpringAI](https://github.com/Utilitron/LlamaFFM-SpringAI) puts LlamaFFM behind Spring AI's `ChatModel` and `EmbeddingModel`:

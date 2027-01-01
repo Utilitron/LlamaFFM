@@ -1170,6 +1170,11 @@ public class LlamaBindings {
         }
     }
     
+    /** The logger that llama.cpp calls, for the other libraries of llama.cpp. Null if it could not be installed */
+    static MemorySegment logStub() {
+        return LOG_STUB;
+    }
+    
     public static void enableLogging() {
         loggingEnabled = true;
     }
