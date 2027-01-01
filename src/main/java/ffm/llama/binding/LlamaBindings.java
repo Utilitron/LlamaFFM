@@ -94,6 +94,13 @@ public class LlamaBindings {
             ValueLayout.ADDRESS.withName("seq_id"),                         // Sequence IDs (llama_seq_id**)
             ValueLayout.ADDRESS.withName("logits")                          // Whether to compute logits (int8_t*)
     ).withByteAlignment(8).withName("llama_batch");
+    
+    /** Layout for llama_embd */
+    public static final StructLayout EMBD_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.ADDRESS.withName("data"),
+            ValueLayout.JAVA_LONG.withName("n_rows"),
+            ValueLayout.JAVA_LONG.withName("n_embd")
+    ).withName("llama_embd");
     /**
      * Layout for llama_sampler_chain_params
      */
@@ -250,6 +257,8 @@ public class LlamaBindings {
     public static final MethodHandle llama_get_embeddings_ith;
     public static final MethodHandle llama_get_embeddings_seq;
     public static final MethodHandle llama_pooling_type;
+    public static final MethodHandle llama_model_n_cls_out;
+    public static final MethodHandle llama_model_cls_label;
     public static final MethodHandle llama_sampler_chain_init;
     public static final MethodHandle llama_sampler_chain_add;
     public static final MethodHandle llama_sampler_init_greedy;
@@ -305,6 +314,13 @@ public class LlamaBindings {
     public static final MethodHandle llama_state_seq_set_data;
     public static final MethodHandle llama_state_seq_save_file;
     public static final MethodHandle llama_state_seq_load_file;
+    public static final MethodHandle llama_memory_seq_pos_min;
+    public static final MethodHandle llama_n_seq_max;
+    public static final MethodHandle llama_state_load_file;
+    public static final MethodHandle llama_state_save_file;
+    public static final MethodHandle llama_state_seq_get_size_ext;
+    public static final MethodHandle llama_state_seq_get_data_ext;
+    public static final MethodHandle llama_state_seq_set_data_ext;
     
     // ============================================================================
     // PERFORMANCE TELEMETRY - For monitoring offloading efficiency
@@ -378,6 +394,7 @@ public class LlamaBindings {
         try {
             structs.requireUnchanged(TENSOR_BUFT_OVERRIDE_LAYOUT, BATCH_LAYOUT, SAMPLER_CHAIN_PARAMS_LAYOUT, CHAT_LAYOUT,
                     LOGIT_BIAS_LAYOUT, PERF_CONTEXT_DATA_LAYOUT);
+            if (has("llama_batch_ext_add_embd")) structs.requireUnchanged(EMBD_LAYOUT);
             
             // Core Lifecycle
             llama_backend_init = bind("llama_backend_init",
@@ -529,6 +546,14 @@ public class LlamaBindings {
                     FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
             );
             
+            llama_model_n_cls_out = bind("llama_model_n_cls_out",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_cls_label = bind("llama_model_cls_label",
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
+            );
+            
             // Sampling
             llama_sampler_chain_init = bind("llama_sampler_chain_init",
                     FunctionDescriptor.of(ValueLayout.ADDRESS, SAMPLER_CHAIN_PARAMS_LAYOUT)
@@ -644,6 +669,34 @@ public class LlamaBindings {
             llama_state_seq_load_file = bind("llama_state_seq_load_file",
                     FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
                             ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS)
+            );
+            
+            llama_memory_seq_pos_min = bind("llama_memory_seq_pos_min",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
+            );
+            
+            llama_n_seq_max = bind("llama_n_seq_max",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_state_load_file = bind("llama_state_load_file",
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS)
+            );
+            
+            llama_state_save_file = bind("llama_state_save_file",
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)
+            );
+            
+            llama_state_seq_get_size_ext = bind("llama_state_seq_get_size_ext",
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT)
+            );
+            
+            llama_state_seq_get_data_ext = bind("llama_state_seq_get_data_ext",
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT)
+            );
+            
+            llama_state_seq_set_data_ext = bind("llama_state_seq_set_data_ext",
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT)
             );
             
             // Performance telemetry
@@ -937,7 +990,7 @@ public class LlamaBindings {
      * Bind a function of llama.cpp. If the loaded library lacks it, or its llama.h declares it differently,
      * calling the handle throws an {@link UnsupportedOperationException} that says so.
      */
-    private static MethodHandle bind(String function, FunctionDescriptor descriptor) {
+    static MethodHandle bind(String function, FunctionDescriptor descriptor) {
         Optional<MemorySegment> address = lookup.find(function);
         String problem = address.isEmpty()
                 ? "The loaded llama.cpp build has no " + function
@@ -950,6 +1003,22 @@ public class LlamaBindings {
                 MethodHandles.insertArguments(UNSUPPORTED, 0, problem));
     }
     
+    /** Get the handle without a check against llama.h, for a caller that handles the differences itself */
+    static MethodHandle bindUnchecked(String function, FunctionDescriptor descriptor) {
+        return linker.downcallHandle(lookup.find(function).orElseThrow(), descriptor);
+    }
+    
+    /** Check that the fields that the library's llama.h has in these structs are where LlamaFFM expects them */
+    static void requireSameFields(StructLayout... layouts) {
+        if (structs.header() == null) return;
+        for (StructLayout expected : layouts) {
+            if (!StructLayouts.agree(structs.header().struct(expected.name().orElseThrow()), expected)) {
+                throw new IllegalStateException("The loaded llama library has a different struct " + expected.name().orElseThrow()
+                        + ". It needs a newer version of LlamaFFM.");
+            }
+        }
+    }
+    
     private static Optional<String> difference(String function, FunctionDescriptor descriptor) {
         return structs.header() == null ? Optional.empty() : structs.header().difference(function, descriptor);
     }
@@ -957,6 +1026,11 @@ public class LlamaBindings {
     /**
      * Whether the loaded library has a function. Builds of llama.cpp differ in what they offer
      */
+    /** The address of a function of llama.cpp, for passing it to another one */
+    static MemorySegment address(String function) {
+        return lookup.find(function).orElseThrow();
+    }
+    
     public static boolean has(String function) {
         return lookup.find(function).isPresent();
     }
@@ -968,7 +1042,7 @@ public class LlamaBindings {
         return struct.memberLayouts().stream().anyMatch(member -> member.name().equals(Optional.of(name)));
     }
     
-    private static VarHandle modelField(String name, ValueLayout type) {
+    static VarHandle modelField(String name, ValueLayout type) {
         return field(MODEL_PARAMS_LAYOUT, name, type);
     }
     

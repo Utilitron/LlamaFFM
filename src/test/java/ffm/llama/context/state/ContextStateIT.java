@@ -10,13 +10,15 @@ import ffm.llama.model.LlamaModel;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ContextStateIT extends IntegrationTestBase {
@@ -128,5 +130,54 @@ class ContextStateIT extends IntegrationTestBase {
         
         assertTrue(stateIO.loadSequenceFromFile(file, 0) > 0);
         assertEquals(promptTokens.length - 1, kvCache.getMaxSequencePosition(0));
+    }
+    
+    @Test
+    @DisplayName("Should restore the tokens saved with a file")
+    void shouldSaveTokens(@TempDir Path dir) throws IOException {
+        prefill();
+        String sequence = dir.resolve("seq.bin").toString(), all = dir.resolve("all.bin").toString();
+        stateIO.saveSequenceToFile(sequence, 0, promptTokens);
+        stateIO.saveStateToFile(all, promptTokens);
+        
+        kvCache.clearKvCache();
+        assertArrayEquals(promptTokens, stateIO.loadSequenceTokensFromFile(sequence, 0));
+        assertEquals(0, kvCache.getMinSequencePosition(0));
+        assertEquals(promptTokens.length - 1, kvCache.getMaxSequencePosition(0));
+        
+        kvCache.clearKvCache();
+        assertTrue(stateIO.loadSequenceFromFile(sequence, 0) > 0);
+        
+        kvCache.clearKvCache();
+        assertArrayEquals(promptTokens, stateIO.loadStateFromFile(all));
+        assertEquals(promptTokens.length - 1, kvCache.getMaxSequencePosition(0));
+        
+        // One kind of file is not the other, and a damaged one is refused
+        assertThrows(RuntimeException.class, () -> stateIO.loadStateFromFile(sequence));
+        assertThrows(RuntimeException.class, () -> stateIO.loadSequenceTokensFromFile(all, 0));
+        Path damaged = dir.resolve("damaged.bin");
+        byte[] bytes = Files.readAllBytes(Path.of(sequence));
+        Files.write(damaged, Arrays.copyOf(bytes, bytes.length / 2));
+        assertThrows(RuntimeException.class, () -> stateIO.loadSequenceTokensFromFile(damaged.toString(), 0));
+        assertThrows(RuntimeException.class, () -> stateIO.loadSequenceTokensFromFile(dir.resolve("missing").toString(), 0));
+    }
+    
+    @Test
+    @DisplayName("Should copy a sequence into another one")
+    void shouldCopySequence() {
+        try (LlamaContext two = new LlamaContext(sharedModel, ModelConfig.Builder.create().contextSize(256).batchSize(32).maxSequences(2).build())) {
+            try (LlamaBatch batch = LlamaBatch.forTokens(promptTokens, 0, 0, true)) {
+                assertEquals(0, two.decoder().decode(batch));
+            }
+            ContextStateIO io = two.contextStateIO();
+            for (SequenceStateOption[] options : new SequenceStateOption[][]{{}, {SequenceStateOption.ON_DEVICE}}) {
+                two.kvCache().removeKvCacheTokens(1, -1, -1);
+                io.loadSequence(io.saveSequence(0, options), 1, options);
+                assertEquals(promptTokens.length - 1, two.kvCache().getMaxSequencePosition(1));
+            }
+            assertThrows(RuntimeException.class, () -> io.loadSequence(new byte[]{1, 2, 3}, 1));
+            assertThrows(IllegalArgumentException.class, () -> io.saveSequence(2));
+            assertThrows(IllegalArgumentException.class, () -> io.loadSequence(new byte[8], -1));
+        }
     }
 }

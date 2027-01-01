@@ -1,6 +1,9 @@
 package ffm.llama.context;
 
 import ffm.llama.batch.BatchDecoder;
+import ffm.llama.binding.AdapterBindings;
+import ffm.llama.binding.BackendBindings;
+import ffm.llama.binding.BatchBindings;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.cache.KvCacheManager;
 import ffm.llama.config.ModelConfig;
@@ -9,12 +12,26 @@ import ffm.llama.batch.LlamaBatch;
 import ffm.llama.context.state.ContextStateIO;
 import ffm.llama.enums.FlashAttentionType;
 import ffm.llama.enums.KVCacheType;
+import ffm.llama.model.ControlVector;
 import ffm.llama.model.LlamaModel;
+import ffm.llama.model.LoraAdapter;
+import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.utils.PerformanceMonitor;
 
 import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 /**
  * Represents a llama.cpp inference context with model configuration.
@@ -40,6 +57,11 @@ public class LlamaContext implements AutoCloseable {
     private final ContextStateIO contextStateIO;
     private final PerformanceMonitor performanceMonitor;
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private MemorySegment threadPool;
+    private MemorySegment abortStub;
+    /** Samplers that run on the GPU, by sequence */
+    private final Map<Integer, LlamaSampler> samplers = new HashMap<>();
+    private volatile BooleanSupplier abortCheck;
 
     /**
      * Create a new context with default model configuration
@@ -98,6 +120,26 @@ public class LlamaContext implements AutoCloseable {
             this.decoder = new BatchDecoder(ctx);
             this.contextStateIO = new ContextStateIO(ctx);
             this.performanceMonitor = new PerformanceMonitor(ctx);
+            
+            try {
+                setLoraAdapters(model.getConfiguredLoraAdapters());
+                ControlVector vector = null;
+                for (Map.Entry<Path, Float> file : this.modelConfig.getControlVectors().entrySet()) {
+                    ControlVector part = ControlVector.load(file.getKey()).times(file.getValue());
+                    vector = vector == null ? part : vector.plus(part);
+                }
+                if (vector != null) setControlVector(vector);
+                
+                if (this.modelConfig.getThreadPlacement() != null) {
+                    int threads = Math.max(this.modelConfig.getCpuThreads(), this.modelConfig.getBatchThreads());
+                    this.threadPool = BackendBindings.newThreadPool(this.modelConfig.getThreadPlacement(), threads);
+                    BackendBindings.llama_attach_threadpool.invoke(ctx, threadPool, threadPool);
+                }
+            } catch (Throwable t) {
+                LlamaBindings.llama_free.invoke(ctx);
+                if (threadPool != null) BackendBindings.freeThreadPool(threadPool);
+                throw t;
+            }
             
         } catch (Throwable t) {
             try { contextArena.close(); } catch (Exception ignored) {}
@@ -210,9 +252,72 @@ public class LlamaContext implements AutoCloseable {
      */
     private static void requireExpertsInRam(ModelConfig config, ModelConfig loadedWith) {
         if (config.getMoeCacheMiB() == 0) return;
-        if (loadedWith.getGpuLayers() == 0 || !(loadedWith.isCpuMoe() || loadedWith.getCpuMoeLayers() > 0)) {
-            throw new IllegalArgumentException("moeCacheMiB needs a model loaded with gpuLayers and with cpuMoe or cpuMoeLayers: "
+        if (loadedWith.getGpuLayers() == 0 || !(loadedWith.isCpuMoe() || loadedWith.getCpuMoeLayers() > 0 || !loadedWith.getTensorPlacement().isEmpty())) {
+            throw new IllegalArgumentException("moeCacheMiB needs a model loaded with gpuLayers and with cpuMoe, cpuMoeLayers or tensorPlacement: "
                     + "the cache holds experts of GPU layers that are kept in RAM");
+        }
+    }
+    
+    /**
+     * Use these LoRA adapters, each with its strength, in place of the current ones. An empty map switches all off.
+     * Text already in the KV cache keeps the influence of the old adapters, so clear the cache if that matters.
+     */
+    public void setLoraAdapters(Map<LoraAdapter, Float> adapters) {
+        ensureNotClosed();
+        for (Map.Entry<LoraAdapter, Float> adapter : adapters.entrySet()) {
+            if (adapter.getKey().getModel() != model) throw new IllegalArgumentException(adapter.getKey() + " belongs to another model");
+            if (!Float.isFinite(adapter.getValue())) throw new IllegalArgumentException("Invalid strength: " + adapter.getValue());
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment pointers = arena.allocate(ValueLayout.ADDRESS, Math.max(1, adapters.size()));
+            MemorySegment scales = arena.allocate(ValueLayout.JAVA_FLOAT, Math.max(1, adapters.size()));
+            int i = 0;
+            for (Map.Entry<LoraAdapter, Float> adapter : adapters.entrySet()) {
+                pointers.setAtIndex(ValueLayout.ADDRESS, i, adapter.getKey().ptr());
+                scales.setAtIndex(ValueLayout.JAVA_FLOAT, i++, adapter.getValue());
+            }
+            if ((int) AdapterBindings.llama_set_adapters_lora.invoke(ctx, pointers, (long) adapters.size(), scales) != 0) {
+                throw new RuntimeException("llama.cpp rejected the LoRA adapters");
+            }
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to set LoRA adapters", t);
+        }
+    }
+    
+    /**
+     * Steer all layers with this control vector in place of the current one. Null switches it off.
+     * Text already in the KV cache keeps the influence of the old one, so clear the cache if that matters.
+     */
+    public void setControlVector(ControlVector vector) {
+        setControlVector(vector, 1, model.getLayerCount());
+    }
+    
+    /**
+     * Steer the layers from {@code firstLayer} to {@code lastLayer}, both included and counted from 1.
+     */
+    public void setControlVector(ControlVector vector, int firstLayer, int lastLayer) {
+        ensureNotClosed();
+        int layers = model.getLayerCount();
+        if (vector != null) {
+            if (vector.getEmbeddingSize() != model.getEmbeddingSize() || vector.getLastLayer() > layers) {
+                throw new IllegalArgumentException("The control vector was made for another model");
+            }
+            if (firstLayer < 1 || lastLayer < firstLayer || lastLayer > layers) {
+                throw new IllegalArgumentException("Invalid layers: " + firstLayer + " to " + lastLayer);
+            }
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            // Always all layers, since llama.cpp keeps the old values of layers that are left out
+            MemorySegment data = vector == null ? MemorySegment.NULL : arena.allocateFrom(ValueLayout.JAVA_FLOAT, vector.toArray(layers));
+            if ((int) AdapterBindings.llama_set_adapter_cvec.invoke(ctx, data, data.byteSize() / 4, model.getEmbeddingSize(), firstLayer, lastLayer) != 0) {
+                throw new RuntimeException("llama.cpp rejected the control vector");
+            }
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to set the control vector", t);
         }
     }
     
@@ -256,6 +361,118 @@ public class LlamaContext implements AutoCloseable {
      */
     public PerformanceMonitor performanceMonitor() { ensureNotClosed(); return performanceMonitor; }
     
+    /**
+     * Set a check that can stop a running decode, for example while it reads a long prompt. It is called many times
+     * from a native thread, so it must be fast. Stopping makes {@link BatchDecoder#decode} return 2, and the tokens
+     * processed so far stay in the cache. Only the CPU and Metal parts of a model run the check.
+     *
+     * @param check Returns true to stop, or null to remove the check. An exception in it also stops
+     */
+    public void setAbortCheck(BooleanSupplier check) {
+        ensureNotClosed();
+        try {
+            // The stub lives as long as the context, so only the first call makes one
+            if (abortStub == null) {
+                if (check == null) return;
+                abortStub = Linker.nativeLinker().upcallStub(MethodHandles.lookup().bind(this, "shouldAbort",
+                        MethodType.methodType(boolean.class, MemorySegment.class)),
+                        FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS), contextArena);
+            }
+            abortCheck = check;
+            BatchBindings.llama_set_abort_callback.invoke(ctx, check == null ? MemorySegment.NULL : abortStub, MemorySegment.NULL);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to set the abort check", t);
+        }
+    }
+    
+    /** An exception must not reach native code, where it ends the program */
+    private boolean shouldAbort(MemorySegment data) {
+        try {
+            BooleanSupplier check = abortCheck;
+            return check != null && check.getAsBoolean();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+    
+    /**
+     * Run a sampler on the GPU as part of each decode, so that the scores of the whole vocabulary need not be copied
+     * to the CPU. Set it before decoding the prompt. {@link LlamaSampler#sample} then returns the token, and
+     * {@code getLogits} has no scores for the sequence. Each batch can ask for one result per sequence.
+     * {@link ffm.llama.session.GenerationSession} does this for {@code SamplerConfig.gpuSampling}.
+     * llama.cpp marks this as experimental.
+     *
+     * @param seqId   Sequence that the sampler is for
+     * @param sampler The sampler, which can be set only once, or null to sample on the CPU again
+     * @return false if llama.cpp cannot do this for the model, and samples on the CPU instead
+     */
+    public boolean setSampler(int seqId, LlamaSampler sampler) {
+        ensureNotClosed();
+        if (seqId < 0 || seqId >= modelConfig.getMaxSequences()) throw new IllegalArgumentException("Invalid sequence " + seqId);
+        try {
+            MemorySegment chain = sampler == null ? MemorySegment.NULL : sampler.attachTo(this);
+            boolean accepted = (boolean) BatchBindings.llama_set_sampler.invoke(ctx, seqId, chain);
+            if (accepted && sampler != null) samplers.put(seqId, sampler);
+            else samplers.remove(seqId);
+            return accepted;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to set the sampler", t);
+        }
+    }
+    
+    /**
+     * Stop using a sampler. Called by the sampler before it closes, because llama.cpp keeps a pointer to it.
+     */
+    public void removeSampler(LlamaSampler sampler) {
+        if (isClosed()) return;
+        for (int seqId : List.copyOf(samplers.keySet())) {
+            if (samplers.get(seqId) == sampler) setSampler(seqId, null);
+        }
+    }
+    
+    /**
+     * Change the number of CPU threads
+     *
+     * @param threads      Threads for generating token by token
+     * @param batchThreads Threads for reading prompts
+     */
+    public void setThreads(int threads, int batchThreads) {
+        if (threads < 1 || batchThreads < 1) throw new IllegalArgumentException("At least 1 thread is needed");
+        call(BatchBindings.llama_set_n_threads, threads, batchThreads);
+    }
+    
+    /**
+     * Switch between producing embeddings and text, see {@code ModelConfig.embeddings}. Some models support only one.
+     */
+    public void setEmbeddings(boolean embeddings) {
+        call(BatchBindings.llama_set_embeddings, embeddings);
+    }
+    
+    /**
+     * Choose whether a token sees only the ones before it, as for generating text, or also the ones after it.
+     */
+    public void setCausalAttention(boolean causal) {
+        call(BatchBindings.llama_set_causal_attn, causal);
+    }
+    
+    /**
+     * Wait for the GPU to finish. Reading results does this by itself, so it is only useful for measuring time.
+     */
+    public void synchronize() {
+        call(BatchBindings.llama_synchronize);
+    }
+    
+    private void call(MethodHandle function, Object... arguments) {
+        ensureNotClosed();
+        try {
+            MethodHandles.insertArguments(function, 0, ctx).invokeWithArguments(arguments);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to change the context", t);
+        }
+    }
+    
     // ============================================================================
     // UTILITIES
     // ============================================================================
@@ -285,8 +502,11 @@ public class LlamaContext implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) return;
         
         try {
+            decoder.close();
             // Free the context
             LlamaBindings.llama_free.invoke(ctx);
+            // Only after the context that uses it
+            if (threadPool != null) BackendBindings.freeThreadPool(threadPool);
         } catch (Throwable t) {
             // Log but don't throw - we're in cleanup
             System.err.println("Warning: Failed to free context: " + t.getMessage());

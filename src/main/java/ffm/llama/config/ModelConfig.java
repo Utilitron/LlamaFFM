@@ -5,9 +5,14 @@ import ffm.llama.enums.KVCacheType;
 import ffm.llama.enums.LazyMode;
 import ffm.llama.enums.LoadMode;
 import ffm.llama.enums.PoolingType;
+import ffm.llama.enums.SplitMode;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -76,7 +81,8 @@ public class ModelConfig {
     private final KVCacheType cacheTypeV;
     
     /**
-     * Optional JSON schema for constrained decoding (sets enableGrammar automatically).
+     * Optional JSON schema that generated text must match (sets enableGrammar automatically). GenerationSession and
+     * LlmService apply it to samplers without a grammar of their own.
      */
     private final String jsonSchema;
     
@@ -137,6 +143,14 @@ public class ModelConfig {
     private final boolean fullSlidingWindowCache;
     private final boolean unifiedKvCache;
     private final boolean offloadOperations;
+    private final List<String> devices;
+    private final SplitMode splitMode;
+    private final int mainGpu;
+    private final List<Float> tensorSplit;
+    private final Map<String, String> tensorPlacement;
+    private final ThreadPlacement threadPlacement;
+    private final Map<Path, Float> loraAdapters;
+    private final Map<Path, Float> controlVectors;
     
     private ModelConfig(Builder builder) {
         this.gpuLayers = builder.gpuLayers;
@@ -178,6 +192,14 @@ public class ModelConfig {
         this.fullSlidingWindowCache = builder.fullSlidingWindowCache;
         this.unifiedKvCache = builder.unifiedKvCache;
         this.offloadOperations = builder.offloadOperations;
+        this.devices = builder.devices;
+        this.splitMode = builder.splitMode;
+        this.mainGpu = builder.mainGpu;
+        this.tensorSplit = builder.tensorSplit;
+        this.tensorPlacement = builder.tensorPlacement;
+        this.threadPlacement = builder.threadPlacement;
+        this.loraAdapters = builder.loraAdapters;
+        this.controlVectors = builder.controlVectors;
     }
     
     /**
@@ -415,6 +437,38 @@ public class ModelConfig {
         return offloadOperations;
     }
     
+    public List<String> getDevices() {
+        return devices;
+    }
+    
+    public SplitMode getSplitMode() {
+        return splitMode;
+    }
+    
+    public int getMainGpu() {
+        return mainGpu;
+    }
+    
+    public List<Float> getTensorSplit() {
+        return tensorSplit;
+    }
+    
+    public Map<String, String> getTensorPlacement() {
+        return tensorPlacement;
+    }
+    
+    public ThreadPlacement getThreadPlacement() {
+        return threadPlacement;
+    }
+    
+    public Map<Path, Float> getLoraAdapters() {
+        return loraAdapters;
+    }
+    
+    public Map<Path, Float> getControlVectors() {
+        return controlVectors;
+    }
+    
     @Override
     public String toString() {
         return String.format(
@@ -467,6 +521,14 @@ public class ModelConfig {
         private boolean fullSlidingWindowCache = true;
         private boolean unifiedKvCache = false;
         private boolean offloadOperations = true;
+        private List<String> devices = null;
+        private SplitMode splitMode = null;
+        private int mainGpu = 0;
+        private List<Float> tensorSplit = List.of();
+        private Map<String, String> tensorPlacement = Map.of();
+        private ThreadPlacement threadPlacement = null;
+        private Map<Path, Float> loraAdapters = Map.of();
+        private Map<Path, Float> controlVectors = Map.of();
         
         private Builder() {}
         
@@ -783,6 +845,97 @@ public class ModelConfig {
         public Builder offloadOperations(boolean offloadOperations) {
             this.offloadOperations = offloadOperations;
             return this;
+        }
+        
+        /**
+         * GPUs to use, by their name in {@code ComputeDevice.list()}. Without names, the model runs without a
+         * GPU. If this is never called, llama.cpp uses all of them.
+         */
+        public Builder devices(String... names) {
+            this.devices = List.of(names);
+            return this;
+        }
+        
+        /**
+         * How to divide the model between several GPUs. Null uses llama.cpp's default, which places whole
+         * layers on each.
+         */
+        public Builder splitMode(SplitMode splitMode) {
+            this.splitMode = splitMode;
+            return this;
+        }
+        
+        /**
+         * Position of the GPU to use with {@link SplitMode#NONE}, counted from 0 in {@link #devices}.
+         */
+        public Builder mainGpu(int mainGpu) {
+            if (mainGpu < 0) throw new IllegalArgumentException("Invalid mainGpu: " + mainGpu);
+            this.mainGpu = mainGpu;
+            return this;
+        }
+        
+        /**
+         * Share of the model for each GPU, in the order of {@link #devices}. For example, 3 and 1 give the first
+         * three quarters. Without shares, llama.cpp divides by free memory.
+         */
+        public Builder tensorSplit(float... shares) {
+            List<Float> list = new ArrayList<>();
+            float sum = 0;
+            for (float share : shares) {
+                if (!(share >= 0) || Float.isInfinite(share)) throw new IllegalArgumentException("Invalid share: " + share);
+                sum += share;
+                list.add(share);
+            }
+            if (shares.length > 0 && sum == 0) throw new IllegalArgumentException("At least one share must be above 0");
+            this.tensorSplit = List.copyOf(list);
+            return this;
+        }
+        
+        /**
+         * Place chosen tensors on a device. Each key is a regular expression that is searched for in the tensor
+         * names, and each value the name of a device, such as {@code CPU}. The first match counts, so use a map
+         * that keeps its order if several can match. Same as {@code --override-tensor} in llama.cpp.
+         */
+        public Builder tensorPlacement(Map<String, String> tensorPlacement) {
+            tensorPlacement.forEach((pattern, device) -> {
+                if (pattern.isEmpty() || pattern.indexOf('\0') >= 0 || device == null) {
+                    throw new IllegalArgumentException("Invalid tensor placement: " + pattern + " on " + device);
+                }
+            });
+            this.tensorPlacement = Collections.unmodifiableMap(new LinkedHashMap<>(tensorPlacement));
+            return this;
+        }
+        
+        /**
+         * Choose the CPU cores and the priority for the threads of each context. Null leaves both to llama.cpp.
+         */
+        public Builder threadPlacement(ThreadPlacement threadPlacement) {
+            this.threadPlacement = threadPlacement;
+            return this;
+        }
+        
+        /**
+         * LoRA adapter files to load with the model, each with its strength. 1 is the strength it was trained
+         * with. Every context starts with all of them.
+         */
+        public Builder loraAdapters(Map<Path, Float> loraAdapters) {
+            loraAdapters.forEach(Builder::requireStrength);
+            this.loraAdapters = Map.copyOf(loraAdapters);
+            return this;
+        }
+        
+        /**
+         * Control vector files, each with its strength. A negative strength steers the other way. Every context
+         * starts with the sum of all of them.
+         */
+        public Builder controlVectors(Map<Path, Float> controlVectors) {
+            controlVectors.forEach(Builder::requireStrength);
+            this.controlVectors = Map.copyOf(controlVectors);
+            return this;
+        }
+        
+        private static void requireStrength(Path file, Float strength) {
+            if (!Float.isFinite(strength)) throw new IllegalArgumentException("Invalid strength for " + file + ": " + strength);
         }
         
         private static void requireOverride(String key, Object value) {

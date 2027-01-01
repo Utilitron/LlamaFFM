@@ -22,10 +22,11 @@ try (var llm = new LlmService()) {
 
 - **Chat** with streaming, using the chat template inside the model file
 - **Embeddings** for search and RAG
-- **Grammars** that force the output into a format, such as JSON
+- **JSON schemas and grammars** that force the output into a format
 - **Long replies** that continue past the context size, on models that support it
 - **Several requests at once**, through a pool of contexts per model
 - **MoE models larger than your GPU**, with the most used experts cached in GPU memory (experimental)
+- **More of llama.cpp:** LoRA adapters, speculative decoding, reranking, quantizing and training
 - **[Spring AI](#spring-ai)** chat and embedding models, with tool calling
 
 <!-- TODO before announcing 1.1.0: our own speed numbers, with the GPU, model, quantization and llama.cpp build. -->
@@ -169,6 +170,40 @@ The builder has more settings, off or at llama.cpp's defaults unless you change 
 | KV cache | `maxSequences`, `unifiedKvCache`, `fullSlidingWindowCache`, `kvOffloadDirectory` (experimental) |
 | Embeddings | `poolingType`, `attentionType` |
 | Computation | `autoFlashAttention`, `offloadOperations`, `bf16Activations` (experimental) |
+| Several GPUs | `devices`, `splitMode`, `tensorSplit`, `mainGpu`, `tensorPlacement` |
+| CPU cores | `threadPlacement` |
+| Changing behavior | `loraAdapters`, `controlVectors` |
+
+### Choosing GPUs
+
+`ComputeDevice.list()` names the devices that llama.cpp can use, with their free memory. Give those names to `devices`:
+
+```java
+ModelConfig config = ModelConfig.Builder.create()
+    .gpuLayers(99)
+    .devices("CUDA0", "CUDA1")
+    .tensorSplit(3, 1)                              // Three quarters on the first GPU
+    .tensorPlacement(Map.of("ffn_.*_exps", "CPU"))  // Tensors whose name matches stay in RAM
+    .build();
+```
+
+- `devices()` without names keeps the model off the GPU.
+- `ComputeDevice.addRemote("192.168.1.20:50052")` adds the GPUs of another machine that runs llama.cpp's `rpc-server`. The connection has no encryption or password, so only use it in a network you trust.
+- On a server with several CPUs, call `BackendBindings.initNuma(NumaStrategy.DISTRIBUTE)` before loading a model.
+- For a split model whose file names don't follow llama.cpp's pattern, pass the list of files to `LlamaModel`.
+
+### LoRA Adapters and Control Vectors
+
+A LoRA adapter adds training to a model without replacing its file. A control vector steers a model in one direction, such as a happier tone. Both are GGUF files, each with a strength:
+
+```java
+ModelConfig config = ModelConfig.Builder.create()
+    .loraAdapters(Map.of(Path.of("shakespeare-lora.gguf"), 1.0f))
+    .controlVectors(Map.of(Path.of("happy.gguf"), 0.8f))
+    .build();
+```
+
+To change them while a model is loaded, use `model.loadLoraAdapter(path)` with `context.setLoraAdapters(Map.of(adapter, 0.5f))`, and `context.setControlVector(ControlVector.load(path))`.
 
 ### Running MoE Models Larger than the GPU
 
@@ -231,7 +266,38 @@ LlamaSampler.SamplerConfig lessRepetitive = LlamaSampler.SamplerConfig.builder()
     .build();
 ```
 
+`gpuSampling(true)` on the builder runs these on the GPU as part of the decode, so that the scores of the whole vocabulary need not be copied to the CPU for each token. What the GPU cannot do, such as DRY or a grammar, still runs on the CPU, with everything after it. llama.cpp marks this as experimental.
+
 A grammar can also start partway through the output, for example at a tool call: `LlamaGrammar.startingAt(gbnf, "<tool_call>")`.
+
+**JSON schemas** make the model write only JSON that matches them:
+
+```java
+String schema = """
+    {"type": "object", "properties": {"name": {"type": "string"}, "age": {"type": "integer", "minimum": 0}},
+     "required": ["name", "age"]}""";
+SamplerConfig config = SamplerConfig.builder().grammar(LlamaGrammar.fromJsonSchema(schema)).build();
+```
+
+`ModelConfig.jsonSchema(schema)` does the same for every generation with the model. `JsonSchemaGrammar` turns a schema into the grammar, as llama.cpp does, and `Json` reads and writes JSON without any dependency.
+
+### Saving and Restoring Text
+
+`ContextStateIO` keeps a processed prompt, so it doesn't have to be processed again, even after a restart. The 0 is the sequence, which only changes if you use several:
+
+```java
+ContextStateIO state = context.contextStateIO();
+
+state.saveSequenceToFile("prompt.bin", 0, tokens);
+int[] saved = state.loadSequenceTokensFromFile("prompt.bin", 0);
+
+byte[] copy = state.saveSequence(0);   // or in memory
+state.loadSequence(copy, 0);
+```
+
+`saveStateToFile` and `loadStateFromFile` do the same for all sequences at once. A file only fits the same model with the same cache settings. Pass `SequenceStateOption.PARTIAL_ONLY` to copy only the sliding window or recurrent state, and `ON_DEVICE` to leave the data on the GPU.
+
+On models with a sliding window, such as Gemma 3, llama.cpp leaves out the tokens that the window has already dropped. The cache is then laid out differently, so rounding differs, and a restored text can continue with other words.
 
 ### Model Information
 
@@ -245,6 +311,90 @@ model.recommendedSampling();  // a SamplerConfig builder with the settings the m
 ```
 
 `LibraryInfo.read()` tells which llama.cpp library is loaded and what it supports.
+
+### Quantizing Models
+
+Make a smaller version of a model, best from the F16 or BF16 file:
+
+```java
+ModelQuantizer.quantize(Path.of("model-f16.gguf"), Path.of("model-q4.gguf"), ModelFileType.Q4_K_M);
+
+// The smallest types need an importance matrix, which many model pages offer
+QuantizeConfig config = QuantizeConfig.builder(ModelFileType.IQ3_M)
+    .importanceMatrix(ImportanceMatrix.load(Path.of("model.imatrix")))
+    .build();
+ModelQuantizer.quantize(Path.of("model-f16.gguf"), Path.of("model-iq3.gguf"), config);
+```
+
+`targetSizeBytes` chooses the type of each tensor to reach a file size. Other settings change the metadata, choose the types of single tensors or leave out layers.
+
+`LlamaModel.save` writes a loaded model to a file. For this, load it with `repackWeights(false)`.
+
+### Training
+
+Fine-tune a model on your own text, so that it continues texts like it. llama.cpp marks this as experimental. It needs llama.cpp b11320 or newer, and trains only 32-bit float weights, which in a quantized model are just the few norm weights, so first make an F32 copy, and load it with `useMmap(false)`:
+
+```java
+ModelQuantizer.quantize(Path.of("model-f16.gguf"), Path.of("model-f32.gguf"), ModelFileType.F32);
+
+ModelConfig config = ModelConfig.Builder.create().useMmap(false).repackWeights(false).build();
+try (LlamaModel model = new LlamaModel("model-f32.gguf", config)) {
+    List<EpochResult> results = ModelTrainer.train(model, Files.readString(Path.of("notes.txt")),
+        TrainingConfig.builder().epochs(3).learningRate(1e-5f).build());
+    model.save(Path.of("model-trained.gguf"));
+}
+```
+
+The weights, their gradients and two more copies for the AdamW optimizer must fit in memory, about 16 bytes for each parameter. `LlamaModel.withNewWeights` makes a model with fresh weights, to train it from scratch.
+
+### Reranking and Classification
+
+A reranking model sorts search results by how well they answer a question. Load it with `embeddings` and the `RANK` pooling type:
+
+```java
+ModelConfig config = ModelConfig.Builder.create().embeddings(true).poolingType(PoolingType.RANK).build();
+String reranker = llm.loadModel("qwen3-reranker-0.6b-q8_0.gguf", config, 1);
+
+for (var result : llm.rerank(reranker, "What is the capital of France?", documents)) {
+    System.out.println(result.score() + " " + documents.get(result.index()));
+}
+```
+
+Scores are only comparable within one model. `llm.classify(model, text)` gives the score of each label of a classification model.
+
+### Batches and Encoder Models
+
+`LlamaBatch` can put a token in several sequences at once, and take embeddings in place of tokens with `addEmbedding`. Embeddings need a llama.cpp build with `llama_batch_ext`.
+
+Models with an encoder, such as T5, work with `LlmService` and `GenerationSession` like any other. The whole input must fit in `physicalBatchSize`, which is 512 by default.
+
+To stop a long prompt while the model is still reading it, set a check on the context. Only the CPU and Metal run it:
+
+```java
+context.setAbortCheck(() -> cancelled.get());
+```
+
+### Speculative Decoding
+
+A drafter guesses the next few tokens, and the model checks all of them in one pass, so it writes several tokens for the cost of about one. The text is the same as without a drafter, because the model keeps only the guesses it would have picked itself.
+
+```java
+GenerationSession session = GenerationSession.builder()
+        .model(model).context(context)
+        .drafter(new NgramDrafter(), 16)   // at most 16 guesses at a time
+        .build();
+```
+
+`NgramDrafter` copies what followed the last few tokens earlier in the text. It needs no second model and helps most when the answer repeats the prompt, as in editing code. `DraftModelDrafter` asks a small model with the same vocabulary, such as Qwen2.5 0.5B for a larger Qwen2.5:
+
+```java
+try (LlamaModel small = new LlamaModel("qwen2.5-0.5b-instruct-q4_k_m.gguf", config);
+     DraftModelDrafter drafter = new DraftModelDrafter(small, model, 4096)) {
+    // use .drafter(drafter, 16)
+}
+```
+
+The 4096 is the draft model's context size. Another constructor takes a whole `ModelConfig` and how sure the draft model must be to keep guessing, 0.75 by default. Recurrent and hybrid models such as Mamba, encoder models, and sampling on the GPU can't be used with a drafter. On a CPU a draft model usually costs as much as it saves unless it is much smaller than the main model.
 
 ---
 

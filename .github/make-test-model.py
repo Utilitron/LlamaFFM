@@ -21,7 +21,8 @@ for key, field in vocab.fields.items():
 
 tokens = len(vocab.fields["tokenizer.ggml.tokens"].contents())
 # 32 per head, because the quantized cache types work in blocks of 32
-width, heads, layers, inner = 64, 2, 1, 64
+# Two layers, because a control vector cannot change the first
+width, heads, layers, inner = 64, 2, 2, 64
 writer.add_context_length(4096)
 writer.add_embedding_length(width)
 writer.add_block_count(layers)

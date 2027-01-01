@@ -1,10 +1,14 @@
 package ffm.llama.batch;
 
+import ffm.llama.binding.BatchBindings;
 import ffm.llama.binding.LlamaBindings;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -12,6 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Supports both prefill (parallel) and decode (sequential) phases
  */
 public class LlamaBatch implements AutoCloseable {
+    
+    private static final int MAX_POSITIONS = 4;
     
     private final MemorySegment batchSegment;
     private final int maxTokens;
@@ -22,6 +28,13 @@ public class LlamaBatch implements AutoCloseable {
     private final MemorySegment nSeqIdPtr;
     private final MemorySegment seqIdPtr;
     private final MemorySegment logitsPtr;
+    private final MemorySegment seqIds;
+    private final int maxSequences;
+    
+    /** Entries given as an embedding instead of a token, with their positions */
+    private final Map<Integer, Embedding> embeddings = new HashMap<>();
+    
+    record Embedding(float[] values, int[] positions) {}
 
     private int nTokens;
 
@@ -32,7 +45,7 @@ public class LlamaBatch implements AutoCloseable {
      * Create a new batch with specified capacity
      *
      * @param maxTokens Maximum number of tokens this batch can hold
-     * @param maxSeqId  Maximum sequence ID (typically 1 for single conversation)
+     * @param maxSeqId  Maximum number of sequences that one token can belong to (1 for a single conversation)
      */
     public LlamaBatch(int maxTokens, int maxSeqId) {
         if (maxTokens <= 0) {
@@ -47,42 +60,24 @@ public class LlamaBatch implements AutoCloseable {
         this.nTokens = 0;
         this.batchArena = Arena.ofConfined();
 
-        try {
-            // Batch memory is owned by llama.cpp and must be released with llama_batch_free
-            this.batchSegment = (MemorySegment) LlamaBindings.llama_batch_init.invoke(batchArena, maxTokens, 0, maxSeqId);
-            
-            if (batchSegment == null || batchSegment.address() == 0) {
-                throw new IllegalStateException("llama_batch_init returned NULL");
-            }
-            
-            // Extract pointers from the batch struct for direct manipulation using cached VarHandles
-            MemorySegment rawTokenPtr = (MemorySegment) LlamaBindings.BATCH_TOKEN.get(batchSegment, 0L);
-            this.tokenPtr = reinterpretRequired(rawTokenPtr, (long) maxTokens * Integer.BYTES, "token");
-
-            MemorySegment rawPosPtr = (MemorySegment) LlamaBindings.BATCH_POS.get(batchSegment, 0L);
-            this.posPtr = reinterpretRequired(rawPosPtr, (long) maxTokens * Integer.BYTES, "pos");
-
-            MemorySegment rawNSeqIdPtr = (MemorySegment) LlamaBindings.BATCH_N_SEQ_ID.get(batchSegment, 0L);
-            this.nSeqIdPtr = reinterpretRequired(rawNSeqIdPtr, (long) maxTokens * Integer.BYTES, "n_seq_id");
-
-            MemorySegment rawSeqIdPtr = (MemorySegment) LlamaBindings.BATCH_SEQ_ID.get(batchSegment, 0L);
-            this.seqIdPtr = reinterpretRequired(rawSeqIdPtr, (long) maxTokens * ValueLayout.ADDRESS.byteSize(), "seq_id");
-
-            MemorySegment rawLogitsPtr = (MemorySegment) LlamaBindings.BATCH_LOGITS.get(batchSegment, 0L);
-            this.logitsPtr = reinterpretRequired(rawLogitsPtr, (long) maxTokens * Byte.BYTES, "logits");
-            
-            // Verify seq_id pointers are properly allocated by llama_batch_init
-            for (int i = 0; i < maxTokens; i++) {
-                MemorySegment inner = seqIdPtr.getAtIndex(ValueLayout.ADDRESS, i);
-                if (inner.equals(MemorySegment.NULL)) {
-                    throw new IllegalStateException("Internal seq_id pointer is NULL for index " + i);
-                }
-            }
-            
-        } catch (Throwable t) {
-            try { batchArena.close(); } catch (Exception ignored) {}
-            throw new RuntimeException("Failed to initialize batch", t);
+        // The sequences of every entry, one after the other, and a list of pointers to them
+        this.maxSequences = maxSeqId;
+        this.tokenPtr = batchArena.allocate(ValueLayout.JAVA_INT, maxTokens);
+        this.posPtr = batchArena.allocate(ValueLayout.JAVA_INT, maxTokens);
+        this.nSeqIdPtr = batchArena.allocate(ValueLayout.JAVA_INT, maxTokens);
+        this.seqIds = batchArena.allocate(ValueLayout.JAVA_INT, (long) maxTokens * maxSeqId);
+        this.seqIdPtr = batchArena.allocate(ValueLayout.ADDRESS, maxTokens);
+        for (int i = 0; i < maxTokens; i++) {
+            seqIdPtr.setAtIndex(ValueLayout.ADDRESS, i, seqIds.asSlice((long) i * maxSeqId * Integer.BYTES));
         }
+        this.logitsPtr = batchArena.allocate(ValueLayout.JAVA_BYTE, maxTokens);
+        
+        this.batchSegment = batchArena.allocate(LlamaBindings.BATCH_LAYOUT);
+        LlamaBindings.BATCH_TOKEN.set(batchSegment, 0L, tokenPtr);
+        LlamaBindings.BATCH_POS.set(batchSegment, 0L, posPtr);
+        LlamaBindings.BATCH_N_SEQ_ID.set(batchSegment, 0L, nSeqIdPtr);
+        LlamaBindings.BATCH_SEQ_ID.set(batchSegment, 0L, seqIdPtr);
+        LlamaBindings.BATCH_LOGITS.set(batchSegment, 0L, logitsPtr);
     }
     
     /**
@@ -134,54 +129,114 @@ public class LlamaBatch implements AutoCloseable {
      * @param computeLogits Whether to compute logits for this token
      */
     public void add(int tokenId, int position, int seqId, boolean computeLogits) {
+        append(tokenId, position, computeLogits, seqId);
+    }
+    
+    /**
+     * Add a token that belongs to several sequences, such as the shared start of two texts
+     *
+     * @param seqIds The sequences, at most as many as the batch was created for
+     */
+    public void add(int tokenId, int position, int[] seqIds, boolean computeLogits) {
+        append(tokenId, position, computeLogits, seqIds);
+    }
+    
+    /**
+     * Add an embedding in place of a token. Not available on llama.cpp builds without llama_batch_ext.
+     *
+     * @param embedding Vector of the model's embedding size. Some models scale the embeddings of their tokens, and
+     *                  this one is used as it is
+     * @param positions Position in sequence. Models with 2D positions, such as Qwen2.5-VL, can take one for each
+     *                  dimension (time, row, column)
+     */
+    public void addEmbedding(float[] embedding, int[] positions, int seqId, boolean computeLogits) {
+        if (embedding.length == 0) throw new IllegalArgumentException("The embedding is empty");
+        if (positions.length < 1 || positions.length > MAX_POSITIONS) {
+            throw new IllegalArgumentException("Expected 1 to " + MAX_POSITIONS + " positions, got " + positions.length);
+        }
+        append(-1, positions[0], computeLogits, seqId);
+        embeddings.put(nTokens - 1, new Embedding(embedding.clone(), positions.clone()));
+    }
+    
+    private void append(int tokenId, int position, boolean computeLogits, int... sequences) {
         ensureNotClosed();
-
+        
         if (nTokens >= maxTokens) {
             throw new IllegalStateException("Batch is full");
         }
-
+        
         if (position < 0) {
             throw new IllegalArgumentException("position must be >= 0, got " + position);
         }
-
-        if (seqId < 0) {
-            throw new IllegalArgumentException("seqId must be >= 0, got " + seqId);
+        
+        if (sequences.length < 1 || sequences.length > maxSequences) {
+            throw new IllegalArgumentException("Expected 1 to " + maxSequences + " sequences, got " + sequences.length);
         }
-
-        try {
-            // Set token
-            tokenPtr.setAtIndex(ValueLayout.JAVA_INT, nTokens, tokenId);
-            
-            // Set position
-            posPtr.setAtIndex(ValueLayout.JAVA_INT, nTokens, position);
-            
-            // Set sequence ID count
-            nSeqIdPtr.setAtIndex(ValueLayout.JAVA_INT, nTokens, 1);
-            
-            // Set sequence ID
-            // seq_id is a pointer to array of pointers, so we need to dereference twice
-            MemorySegment seqIdArrayPtr = seqIdPtr.getAtIndex(ValueLayout.ADDRESS, nTokens).reinterpret(ValueLayout.JAVA_INT.byteSize());
-            seqIdArrayPtr.setAtIndex(ValueLayout.JAVA_INT, 0, seqId);
-            
-            // Set logits flag
-            logitsPtr.setAtIndex(ValueLayout.JAVA_BYTE, nTokens, (byte) (computeLogits ? 1 : 0));
-            
-            nTokens++;
-            
-            // Update n_tokens in the batch struct using cached VarHandle
-            LlamaBindings.BATCH_N_TOKENS.set(batchSegment, 0L, nTokens);
-            
-        } catch (Throwable t) {
-            throw new RuntimeException("Failed to add token to batch", t);
+        
+        for (int seqId : sequences) {
+            if (seqId < 0) throw new IllegalArgumentException("seqId must be >= 0, got " + seqId);
         }
+        
+        tokenPtr.setAtIndex(ValueLayout.JAVA_INT, nTokens, tokenId);
+        posPtr.setAtIndex(ValueLayout.JAVA_INT, nTokens, position);
+        nSeqIdPtr.setAtIndex(ValueLayout.JAVA_INT, nTokens, sequences.length);
+        MemorySegment.copy(sequences, 0, seqIds, ValueLayout.JAVA_INT, (long) nTokens * maxSequences * Integer.BYTES, sequences.length);
+        logitsPtr.setAtIndex(ValueLayout.JAVA_BYTE, nTokens, (byte) (computeLogits ? 1 : 0));
+        
+        nTokens++;
+        LlamaBindings.BATCH_N_TOKENS.set(batchSegment, 0L, nTokens);
+    }
+    
+    /**
+     * Copy the entries into a llama_batch_ext
+     *
+     * @return false if llama.cpp refuses an entry, for example because its token or sequence does not exist
+     */
+    boolean copyTo(MemorySegment target) throws Throwable {
+        ensureNotClosed();
+        BatchBindings.llama_batch_ext_clear.invoke(target);
+        for (int i = 0; i < nTokens; i++) {
+            long first = (long) i * maxSequences;
+            int seqId = seqIds.getAtIndex(ValueLayout.JAVA_INT, first);
+            Embedding embedding = embeddings.get(i);
+            int index;
+            MemorySegment position = posPtr.asSlice((long) i * Integer.BYTES);
+            if (embedding == null) {
+                index = (int) BatchBindings.llama_batch_ext_add_token.invoke(target, seqId, tokenPtr.getAtIndex(ValueLayout.JAVA_INT, i));
+                if (index < 0 || !(boolean) BatchBindings.llama_batch_ext_set_pos.invoke(target, index, position)) return false;
+            } else {
+                try (Arena arena = Arena.ofConfined()) {
+                    MemorySegment vector = arena.allocate(LlamaBindings.EMBD_LAYOUT);
+                    vector.set(ValueLayout.ADDRESS, 0, arena.allocateFrom(ValueLayout.JAVA_FLOAT, embedding.values()));
+                    vector.set(ValueLayout.JAVA_LONG, 8, 1);
+                    vector.set(ValueLayout.JAVA_LONG, 16, embedding.values().length);
+                    index = (int) BatchBindings.llama_batch_ext_add_embd.invoke(target, seqId, vector);
+                    
+                    // llama.cpp reads as many positions as the model has
+                    int[] all = Arrays.copyOf(embedding.positions(), MAX_POSITIONS);
+                    if (embedding.positions().length == 1) Arrays.fill(all, all[0]);
+                    if (index < 0 || !(boolean) BatchBindings.llama_batch_ext_set_pos.invoke(target, index,
+                            arena.allocateFrom(ValueLayout.JAVA_INT, all))) return false;
+                }
+            }
+            for (int s = 1; s < nSeqIdPtr.getAtIndex(ValueLayout.JAVA_INT, i); s++) {
+                if (!(boolean) BatchBindings.llama_batch_ext_add_seq.invoke(target, index, seqIds.getAtIndex(ValueLayout.JAVA_INT, first + s))) return false;
+            }
+            if (!(boolean) BatchBindings.llama_batch_ext_set_output_logits.invoke(target, index,
+                    logitsPtr.getAtIndex(ValueLayout.JAVA_BYTE, i) != 0)) return false;
+        }
+        return true;
     }
     
     /**
      * Get the native memory segment for this batch
-     * Used when calling llama_decode
+     * Used when calling llama_decode, which llama.cpp replaced with llama_process
      */
     public MemorySegment getSegment() {
         ensureNotClosed();
+        if (!embeddings.isEmpty()) {
+            throw new UnsupportedOperationException("The loaded llama.cpp build is too old for embeddings in a batch");
+        }
         return batchSegment;
     }
     
@@ -220,25 +275,14 @@ public class LlamaBatch implements AutoCloseable {
         ensureNotClosed();
 
         nTokens = 0;
-        try {
-            LlamaBindings.BATCH_N_TOKENS.set(batchSegment, 0L, 0);
-        } catch (Throwable t) {
-            throw new RuntimeException("Failed to clear batch", t);
-        }
+        embeddings.clear();
+        LlamaBindings.BATCH_N_TOKENS.set(batchSegment, 0L, 0);
     }
     
     @Override
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
-        
-        try {
-            // Free the batch memory managed by llama.cpp
-            LlamaBindings.llama_batch_free.invoke(batchSegment);
-        } catch (Throwable t) {
-            System.err.println("Warning: Failed to free batch: " + t.getMessage());
-        } finally {
-            try { batchArena.close(); } catch (Exception ignored) {}
-        }
+        batchArena.close();
     }
     
     /**
@@ -259,20 +303,6 @@ public class LlamaBatch implements AutoCloseable {
         if (closed.get()) {
             throw new IllegalStateException("Batch has been closed");
         }
-    }
-
-    private static MemorySegment reinterpretRequired(
-            MemorySegment raw,
-            long size,
-            String fieldName
-    ) {
-        if (raw == null || raw.equals(MemorySegment.NULL)) {
-            throw new IllegalStateException(
-                    "Native pointer is NULL for field: " + fieldName
-            );
-        }
-
-        return raw.reinterpret(size);
     }
 
     @Override

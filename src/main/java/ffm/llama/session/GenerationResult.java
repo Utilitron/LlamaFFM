@@ -16,7 +16,7 @@ public record GenerationResult(int promptTokens, int generatedTokens, FinishReas
         MAX_TOKENS,
         /** The context is full, and the model cannot discard old tokens */
         CONTEXT_FULL,
-        /** The callback asked to stop */
+        /** The callback asked to stop, or the abort check of the context did */
         CALLBACK
     }
 }

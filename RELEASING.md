@@ -21,6 +21,8 @@
    | `MAVEN_GPG_KEY` | Contents of `signing-key.asc` |
    | `MAVEN_GPG_PASSPHRASE` | Passphrase of the key |
 
+5. Run the workflow [Check release setup](.github/workflows/check-release-setup.yml) in both repositories. It checks the key and the token without uploading anything. Run it again after you replace one. If the key is a new one, change its fingerprint in the workflow first.
+
 ## Moving to another llama.cpp build
 
 ```bash

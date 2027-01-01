@@ -30,9 +30,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * High-level LLM service
@@ -438,11 +441,11 @@ public class LlmService implements AutoCloseable {
             int maxTokens,
             Predicate<String> callback
     ) {
-        String formattedPrompt = applyChatTemplate(
-                model.getChatTemplate(), conversation, true, model.controlTokenGuard()::protect);
-        
-        // Tokenize prompt
-        int[] promptTokens = model.tokenizeGuarded(formattedPrompt);
+        // Encoder models such as T5 take plain text. They have no chat template, and ChatML would confuse them
+        int[] promptTokens = model.hasEncoder() && model.getChatTemplate() == null
+                ? model.tokenize(conversation.stream().map(LlmMessage::content).collect(Collectors.joining("\n")), true, false)
+                : model.tokenizeGuarded(applyChatTemplate(
+                        model.getChatTemplate(), conversation, true, model.controlTokenGuard()::protect));
         
         // Get context size from model config
         int contextSize = config.getContextSize();
@@ -541,6 +544,84 @@ public class LlmService implements AutoCloseable {
         }
     }
 
+    /**
+     * Sort documents by how well they answer a search query. Needs a reranking model, loaded with embeddings=true.
+     * A query and one document together must fit into the batch size.
+     *
+     * @param documents Texts to compare
+     * @return one result for each document, best first
+     */
+    public List<RerankResult> rerank(String modelName, String query, List<String> documents) {
+        return withRankingModel(modelName, (model, ctx) -> {
+            List<RerankResult> results = new ArrayList<>();
+            for (int i = 0; i < documents.size(); i++) {
+                results.add(new RerankResult(i, rankingScores(ctx, model.tokenizeRerank(query, documents.get(i)), 1)[0]));
+            }
+            results.sort(Comparator.comparingDouble(RerankResult::score).reversed());
+            return results;
+        });
+    }
+    
+    /**
+     * Score a text with a classification model, loaded with embeddings=true.
+     *
+     * @return the score of each label, in the order of the model. Whether they are probabilities depends on the model
+     */
+    public List<LabelScore> classify(String modelName, String text) {
+        return withRankingModel(modelName, (model, ctx) -> {
+            List<String> labels = model.getClassifierLabels();
+            float[] scores = rankingScores(ctx, model.tokenize(text, true, false), labels.size());
+            return IntStream.range(0, scores.length).mapToObj(i -> new LabelScore(labels.get(i), scores[i])).toList();
+        });
+    }
+    
+    private <T> T withRankingModel(String modelName, BiFunction<LlamaModel, LlamaContext, T> work) {
+        serviceLock.readLock().lock();
+        try {
+            ModelContextPool pool = loadedModels.get(modelName);
+            if (pool == null) throw new IllegalArgumentException("Model not loaded: " + modelName);
+            if (!pool.modelConfig.isEmbeddings()) throw new IllegalStateException("Model not configured for embeddings.");
+            
+            LlamaContext ctx = null;
+            try {
+                ctx = pool.borrowContext(contextBorrowTimeoutMs);
+                return work.apply(pool.model, ctx);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException("Interrupted while waiting for context", e);
+            } finally {
+                if (ctx != null) pool.returnContext(ctx);
+            }
+        } finally {
+            serviceLock.readLock().unlock();
+        }
+    }
+    
+    private static float[] rankingScores(LlamaContext ctx, int[] tokens, int count) {
+        try {
+            if ((int) LlamaBindings.llama_pooling_type.invokeExact(ctx.ptr()) != PoolingType.RANK.getValue()) {
+                throw new IllegalStateException("Not a reranking or classification model. If it is one, set poolingType(PoolingType.RANK)");
+            }
+            if (tokens.length == 0) throw new IllegalArgumentException("Nothing to score");
+            int maxTokens = ctx.getModelConfig().getBatchSize();
+            if (tokens.length > maxTokens) {
+                throw new IllegalArgumentException(String.format("Text length %d tokens exceeds the batch size %d", tokens.length, maxTokens));
+            }
+            ctx.kvCache().clearKvCache();
+            try (LlamaBatch batch = LlamaBatch.forTokens(tokens, 0, 0, true)) {
+                int result = ctx.decoder().decode(batch);
+                if (result != 0) throw new RuntimeException("Failed to decode batch (error code: " + result + ")");
+            }
+            MemorySegment scores = (MemorySegment) LlamaBindings.llama_get_embeddings_seq.invokeExact(ctx.ptr(), 0);
+            if (scores.address() == 0L) throw new RuntimeException("The model produced no scores");
+            return scores.reinterpret((long) count * Float.BYTES).toArray(ValueLayout.JAVA_FLOAT);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new RuntimeException("Scoring failed", t);
+        }
+    }
+    
     private float[] performEmbedding(LlamaModel model, LlamaContext ctx, ModelConfig config, String text, boolean truncate) {
         try {
             // Get the embedding size
@@ -550,7 +631,7 @@ public class LlmService implements AutoCloseable {
             int poolingType = (int) LlamaBindings.llama_pooling_type.invokeExact(ctx.ptr());
             boolean isNone = poolingType == PoolingType.NONE.getValue();
             // Its result is a score or two, not an embedding
-            if (poolingType == PoolingType.RANK.getValue()) throw new IllegalStateException("A reranking model does not produce embeddings");
+            if (poolingType == PoolingType.RANK.getValue()) throw new IllegalStateException("A reranking or classification model does not produce embeddings. Use rerank or classify");
             
             // Hard limit = batch size
             int maxTokens = config.getBatchSize();
@@ -872,6 +953,17 @@ public class LlmService implements AutoCloseable {
         int getPoolSize() { return allContexts.size(); }
         int getAvailableCount() { return availableContexts.size(); }
     }
+    
+    /**
+     * How well a document answers a query
+     *
+     * @param index Position of the document in the list that was given
+     * @param score Higher is better. The range depends on the model
+     */
+    public record RerankResult(int index, float score) {}
+    
+    /** Score that a classification model gave to a label */
+    public record LabelScore(String label, float score) {}
     
     /**
      * Model information record

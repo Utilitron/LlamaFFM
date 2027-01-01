@@ -1,6 +1,8 @@
 package ffm.llama.sampling;
 
 import ffm.llama.IntegrationTestBase;
+import ffm.llama.batch.BatchDecoder;
+import ffm.llama.batch.LlamaBatch;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.context.LlamaContext;
 import ffm.llama.model.LlamaModel;
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -144,5 +147,83 @@ class LlamaSamplerIT extends IntegrationTestBase {
         RuntimeException error = assertThrows(RuntimeException.class,
                 () -> new LlamaSampler(greedy().penalties(Penalties.repeat(1.1f)).build(), null));
         assertTrue(error.getCause().getMessage().contains("vocabulary"), error.toString());
+    }
+    
+    @Test
+    @DisplayName("Should sample the same greedy text on the GPU")
+    void shouldSampleOnGpu() {
+        String prompt = "The quick brown fox";
+        SamplerConfig.Builder penalized = greedy().penalties(Penalties.repeat(1.3f));
+        assertEquals(generate(greedy().build(), prompt, 20), generate(greedy().gpuSampling(true).build(), prompt, 20));
+        assertEquals(generate(penalized.build(), prompt, 20), generate(penalized.gpuSampling(true).build(), prompt, 20));
+        
+        // Of these, some or all run on the CPU
+        SamplerConfig.Builder random = SamplerConfig.builder().gpuSampling(true);
+        for (SamplerConfig config : List.of(random.build(), random.typicalP(0.9f).build(), random.mirostat(Mirostat.v2()).build(),
+                greedy().gpuSampling(true).grammar(LlamaGrammar.of("root ::= [a-z ]+")).build())) {
+            generate(config, prompt, 5);
+        }
+        
+        // And the context samples on the CPU again
+        assertEquals(generate(greedy().build(), prompt, 20), generate(greedy().build(), prompt, 20));
+    }
+    
+    @Test
+    @DisplayName("Should return the candidates left by the GPU")
+    void shouldReturnCandidates() {
+        int[] prompt = model.tokenize("The quick brown fox", true, false);
+        SamplerConfig config = SamplerConfig.builder().topK(5).topP(1).minP(0).temperature(1).gpuSampling(true).build();
+        try (LlamaSampler sampler = new LlamaSampler(config, model.vocabPtr());
+             LlamaBatch batch = LlamaBatch.forTokens(prompt, 0, 0, true)) {
+            context.kvCache().clearKvCache();
+            assertTrue(context.setSampler(0, sampler));
+            assertThrows(IllegalStateException.class, () -> context.setSampler(0, sampler));
+            assertEquals(0, context.decoder().decode(batch));
+            
+            BatchDecoder.Sampled sampled = context.decoder().getSampled(-1);
+            assertEquals(5, sampled.candidates().length);
+            assertEquals(5, sampled.logits().length);
+            assertEquals(5, sampled.probabilities().length);
+            assertTrue(IntStream.of(sampled.candidates()).anyMatch(token -> token == sampled.token()));
+            assertEquals(sampled.token(), sampler.sample(context, -1));
+        }
+        assertEquals(-1, decodeWithoutSampler(prompt).token());
+    }
+    
+    private static BatchDecoder.Sampled decodeWithoutSampler(int[] prompt) {
+        context.kvCache().clearKvCache();
+        try (LlamaBatch batch = LlamaBatch.forTokens(prompt, 0, 0, true)) {
+            assertEquals(0, context.decoder().decode(batch));
+        }
+        return context.decoder().getSampled(-1);
+    }
+    
+    private static final String SCHEMA = """
+            {"type": "object", "properties": {"ok": {"type": "boolean"}, "n": {"type": "integer", "minimum": 1, "maximum": 99},
+             "color": {"enum": ["red", "green"]}}, "required": ["ok", "n", "color"], "additionalProperties": false}""";
+    
+    @Test
+    @DisplayName("Should only write JSON that matches a JSON schema")
+    void shouldFollowJsonSchema() {
+        assertMatchesSchema(generate(greedy().grammar(LlamaGrammar.fromJsonSchema(SCHEMA)).build(), "Answer in JSON:", 60));
+        
+        // The schema of the model's configuration, for samplers without a grammar
+        try (LlamaModel schemaModel = new LlamaModel(resourceToPath(getTestModelPath()).toString(),
+                ModelConfig.Builder.create().contextSize(512).batchSize(128).jsonSchema(SCHEMA).build());
+             LlamaContext schemaContext = new LlamaContext(schemaModel);
+             GenerationSession session = GenerationSession.builder().model(schemaModel).context(schemaContext).sampler(greedy().build()).build()) {
+            session.prefill(schemaModel.tokenize("Answer in JSON:", true, false));
+            assertMatchesSchema(session.generateToString(60));
+        }
+    }
+    
+    @SuppressWarnings("unchecked")
+    private static void assertMatchesSchema(String text) {
+        Map<String, Object> json = (Map<String, Object>) ffm.llama.json.Json.parse(text);
+        assertEquals(List.of("ok", "n", "color"), List.copyOf(json.keySet()), text);
+        assertInstanceOf(Boolean.class, json.get("ok"));
+        long n = (Long) json.get("n");
+        assertTrue(n >= 1 && n <= 99, text);
+        assertTrue(List.of("red", "green").contains(json.get("color")), text);
     }
 }
