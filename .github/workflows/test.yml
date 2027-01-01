@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # llama.cpp's own release, which the tests run against. LlamaFFM does not ship it
+  LLAMA_BUILD: b13741
+
 concurrency:
   group: test-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -21,8 +25,7 @@ jobs:
       - name: Make the test model
         run: |
           pip install gguf==0.19.0 numpy
-          build=$(jq .build native/llama-cpp.json)
-          curl -sSfL -o vocab.gguf "https://raw.githubusercontent.com/ggml-org/llama.cpp/b$build/models/ggml-vocab-qwen2.gguf"
+          curl -sSfL -o vocab.gguf "https://raw.githubusercontent.com/ggml-org/llama.cpp/$LLAMA_BUILD/models/ggml-vocab-qwen2.gguf"
           python3 .github/make-test-model.py vocab.gguf test-model.gguf
       - uses: actions/upload-artifact@v7
         with:
@@ -36,15 +39,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: linux-x64, os: ubuntu-22.04, java: 22 }
-          - { platform: linux-x64, os: ubuntu-24.04, java: 25 }
-          - { platform: linux-arm64, os: ubuntu-24.04-arm, java: 25 }
-          - { platform: macos-arm64, os: macos-15, java: 25 }
-          - { platform: windows-x64, os: windows-2025, java: 25 }
-          - { platform: windows-arm64, os: windows-11-arm, java: 25, jdk: microsoft } # Temurin has no Java 25 for it
-    name: ${{ matrix.platform }}, Java ${{ matrix.java }}
+          - { platform: linux-x64, os: ubuntu-22.04, java: 22, file: bin-ubuntu-x64.tar.gz, library: libllama.so }
+          - { platform: linux-x64, os: ubuntu-24.04, java: 25, file: bin-ubuntu-x64.tar.gz, library: libllama.so }
+          - { platform: linux-arm64, os: ubuntu-24.04-arm, java: 25, file: bin-ubuntu-arm64.tar.gz, library: libllama.so }
+          - { platform: macos-arm64, os: macos-15, java: 25, file: bin-macos-arm64.tar.gz, library: libllama.dylib }
+          - { platform: windows-x64, os: windows-2025, java: 25, file: bin-win-cpu-x64.zip, library: llama.dll }
+          # Temurin has no Java 25 for it
+          - { platform: windows-arm64, os: windows-11-arm, java: 25, jdk: microsoft, file: bin-win-cpu-arm64.zip, library: llama.dll }
+          # The oldest release LlamaFFM supports, and the newest it knows without a llama.h
+          - { platform: linux-x64, os: ubuntu-24.04, java: 25, file: bin-ubuntu-x64.tar.gz, library: libllama.so, build: b10400 }
+          - { platform: linux-x64, os: ubuntu-24.04, java: 25, file: bin-ubuntu-x64.tar.gz, library: libllama.so, build: b13876 }
+          - { platform: windows-x64, os: windows-2025, java: 25, file: bin-win-cpu-x64.zip, library: llama.dll, build: b13876 }
+    name: ${{ matrix.platform }}, Java ${{ matrix.java }}${{ matrix.build && format(', llama.cpp {0}', matrix.build) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
@@ -55,20 +66,29 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Download the llama.cpp libraries
-        run: python native/fetch.py --platform ${{ matrix.platform }}
+      - name: Download llama.cpp
+        env:
+          BUILD: ${{ matrix.build || env.LLAMA_BUILD }}
+          FILE: ${{ matrix.file }}
+        run: |
+          mkdir llama.cpp
+          curl -sSfL -o "llama-$FILE" "https://github.com/ggml-org/llama.cpp/releases/download/$BUILD/llama-$BUILD-$FILE"
+          case "$FILE" in
+            *.zip) python -m zipfile -e "llama-$FILE" llama.cpp ;;
+            *) tar xzf "llama-$FILE" -C llama.cpp --strip-components=1 ;;
+          esac
       - uses: actions/download-artifact@v8
         with:
           name: test-model
           path: src/test/resources
       - name: Cache the vision model
-        if: matrix.platform == 'linux-x64' && matrix.java == 25
+        if: matrix.platform == 'linux-x64' && matrix.java == 25 && !matrix.build
         uses: actions/cache@v6
         with:
           path: vision
           key: vision-smolvlm-256m-q8
       - name: Download the vision model
-        if: matrix.platform == 'linux-x64' && matrix.java == 25
+        if: matrix.platform == 'linux-x64' && matrix.java == 25 && !matrix.build
         run: |
           mkdir -p vision
           for f in SmolVLM-256M-Instruct-Q8_0.gguf mmproj-SmolVLM-256M-Instruct-Q8_0.gguf; do
@@ -76,8 +96,9 @@ jobs:
           done
           echo "LLAMA_TEST_VISION_MODEL=$PWD/vision/SmolVLM-256M-Instruct-Q8_0.gguf" >> "$GITHUB_ENV"
           echo "LLAMA_TEST_VISION_MMPROJ=$PWD/vision/mmproj-SmolVLM-256M-Instruct-Q8_0.gguf" >> "$GITHUB_ENV"
-      - name: Test, with the libraries from the jar
+      - name: Test
         env:
+          LLAMA_LIB_PATH: ${{ github.workspace }}/llama.cpp/${{ matrix.library }}
           LLAMA_TEST_MODEL_RESOURCE: test-model.gguf
           # Fails the tests that need llama.cpp, instead of skipping them, if it does not load
           LLAMA_TEST_REQUIRED: 'true'
@@ -85,47 +106,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: reports-${{ matrix.platform }}-${{ matrix.java }}
+          name: reports-${{ matrix.platform }}-${{ matrix.java }}-${{ matrix.build || env.LLAMA_BUILD }}
           path: target/*-reports
-
-  own-build:
-    needs: model
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The oldest release LlamaFFM supports, and the newest it knows without a llama.h
-          - { build: b10400, os: ubuntu-24.04, file: bin-ubuntu-x64.tar.gz, library: libllama.so }
-          - { build: b13876, os: ubuntu-24.04, file: bin-ubuntu-x64.tar.gz, library: libllama.so }
-          - { build: b13876, os: windows-2025, file: bin-win-cpu-x64.zip, library: llama.dll }
-    name: Own build ${{ matrix.build }}, ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 25
-          cache: maven
-      - name: Download llama.cpp ${{ matrix.build }}
-        run: |
-          mkdir own-build
-          curl -sSfL -o "llama-${{ matrix.file }}" "https://github.com/ggml-org/llama.cpp/releases/download/${{ matrix.build }}/llama-${{ matrix.build }}-${{ matrix.file }}"
-          case "${{ matrix.file }}" in
-            *.zip) python -m zipfile -e "llama-${{ matrix.file }}" own-build ;;
-            *) tar xzf "llama-${{ matrix.file }}" -C own-build --strip-components=1 ;;
-          esac
-      - uses: actions/download-artifact@v8
-        with:
-          name: test-model
-          path: src/test/resources
-      - name: Test, with the library from LLAMA_LIB_PATH
-        env:
-          LLAMA_LIB_PATH: ${{ github.workspace }}/own-build/${{ matrix.library }}
-          LLAMA_TEST_MODEL_RESOURCE: test-model.gguf
-          LLAMA_TEST_REQUIRED: 'true'
-        run: mvn -B -ntp verify -Pintegration-tests

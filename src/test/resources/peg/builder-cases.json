@@ -1,0 +1,1478 @@
+[
+ {
+  "kind": "json",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "Hello there, ü!",
+   "<think>let me see</think>Sure.<tool_call>{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Paris\"}}</tool_call>",
+   "<tool_call>{\"name\":\"search\",\"arguments\":{\"query\":\"a \\\"b\\\" ü\",\"limit\":3}}</tool_call>",
+   "<tool_call>{\"name\": \"ping\", \"arguments\": {}}, {\"name\": \"nested\", \"arguments\": {\"filter\": {\"tags\": [\"x\", \"y\"]}, \"flag\": true}}</tool_call>",
+   "<tool_call>{\"name\": \"nope\", \"arguments\": {}}</tool_call>"
+  ]
+ },
+ {
+  "kind": "json",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "Hello there, ü!",
+   "<think>let me see</think>Sure.<tool_call>{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Paris\"}}</tool_call>",
+   "<tool_call>{\"name\":\"search\",\"arguments\":{\"query\":\"a \\\"b\\\" ü\",\"limit\":3}}</tool_call>",
+   "<tool_call>{\"name\": \"ping\", \"arguments\": {}}, {\"name\": \"nested\", \"arguments\": {\"filter\": {\"tags\": [\"x\", \"y\"]}, \"flag\": true}}</tool_call>",
+   "<tool_call>{\"name\": \"nope\", \"arguments\": {}}</tool_call>"
+  ],
+  "parallel": true,
+  "force": false
+ },
+ {
+  "kind": "json",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "<tool_call>{\"name\": \"ping\", \"arguments\": {}}</tool_call>",
+   "x"
+  ],
+  "force": true
+ },
+ {
+  "kind": "json",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "<tools>[{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Rome\", \"unit\": \"c\"}}, {\"name\": \"ping\", \"arguments\": {}}]</tools>"
+  ],
+  "start": "<tools>",
+  "end": "</tools>",
+  "array": true,
+  "parallel": true
+ },
+ {
+  "kind": "json",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "<tool_call>{\"get_weather\": {\"city\": \"Oslo\"}}</tool_call>"
+  ],
+  "function_is_key": true
+ },
+ {
+  "kind": "json",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "<tool_call>{\"get_weather\": {\"id\": \"c1\", \"arguments\": {\"city\": \"Oslo\"}}}</tool_call>"
+  ],
+  "function_is_key": true,
+  "args_key": "arguments",
+  "id_key": "id"
+ },
+ {
+  "kind": "json",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "<tool_call>{\"id\": \"abc\", \"function\": {\"name\": \"search\", \"arguments\": {\"query\": \"q\"}}}</tool_call>"
+  ],
+  "name_key": "function.name",
+  "args_key": "function.arguments",
+  "id_key": "id"
+ },
+ {
+  "kind": "json",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "<tool_call>{\"arguments\": {\"query\": \"q\"}, \"tool_call_id\": 7, \"name\": \"search\"}</tool_call>",
+   "<tool_call>{\"arguments\": {\"query\": \"q\"}, \"name\": \"search\"}</tool_call>"
+  ],
+  "gen_id_key": "tool_call_id",
+  "order": [
+   "arguments",
+   "tool_call_id",
+   "name"
+  ]
+ },
+ {
+  "kind": "json",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "<tool_call>{\"type\": \"function\", \"name\": \"ping\", \"arguments\": {}}</tool_call>"
+  ],
+  "openai": true
+ },
+ {
+  "kind": "json",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "Hello there, ü!",
+   "<think>let me see</think>Sure.<tool_call>{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Paris\"}}</tool_call>",
+   "<tool_call>{\"name\":\"search\",\"arguments\":{\"query\":\"a \\\"b\\\" ü\",\"limit\":3}}</tool_call>",
+   "<tool_call>{\"name\": \"ping\", \"arguments\": {}}, {\"name\": \"nested\", \"arguments\": {\"filter\": {\"tags\": [\"x\", \"y\"]}, \"flag\": true}}</tool_call>",
+   "<tool_call>{\"name\": \"nope\", \"arguments\": {}}</tool_call>"
+  ],
+  "allowed": [
+   "search",
+   "ping"
+  ]
+ },
+ {
+  "kind": "constructed",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "Hi <think>no</think>",
+   "<tool_call>\n<function=get_weather>\n<param=city>Paris</param>\n<param=unit>c</param>\n</function>\n</tool_call>",
+   "<think>\nhmm\n</think>\n\nOk<tool_call><function=search><param=\"query\">x \"y\"\nz</param><param='limit'>5</param></function><function=ping></function></tool_call>"
+  ]
+ },
+ {
+  "kind": "constructed",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "Hi <think>no</think>",
+   "<tool_call>\n<function=get_weather>\n<param=city>Paris</param>\n<param=unit>c</param>\n</function>\n</tool_call>",
+   "<think>\nhmm\n</think>\n\nOk<tool_call><function=search><param=\"query\">x \"y\"\nz</param><param='limit'>5</param></function><function=ping></function></tool_call>"
+  ],
+  "parallel": true
+ },
+ {
+  "kind": "constructed",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "[TOOL_CALLS]get_weather[ARGS]{city}Paris{/city}[/ARGS][END]"
+  ],
+  "markers": {
+   "tool_call_start_marker": "[TOOL_CALLS]",
+   "tool_call_end_marker": "[END]",
+   "function_opener": "",
+   "function_name_suffix": "[ARGS]",
+   "function_closer": "[/ARGS]",
+   "parameter_key_prefix": "{",
+   "parameter_key_suffix": "}",
+   "parameter_closer": "{/city}"
+  }
+ },
+ {
+  "kind": "python",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "[get_weather(city=\"Paris\", unit='c')]",
+   "Let me check. [search(query=\"it's\", limit=2), nested(filter={'tags': ['a', \"b\"]}, flag=True), ping()]",
+   "[nested(filter=None, flag=False)]",
+   "[unknown_fn(a=1, b='x')]"
+  ]
+ },
+ {
+  "kind": "python",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "[get_weather(city=\"Paris\", unit='c')]",
+   "Let me check. [search(query=\"it's\", limit=2), nested(filter={'tags': ['a', \"b\"]}, flag=True), ping()]",
+   "[nested(filter=None, flag=False)]",
+   "[unknown_fn(a=1, b='x')]"
+  ],
+  "parallel": true
+ },
+ {
+  "kind": "python",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "city": {
+        "type": "string"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       }
+      },
+      "required": [
+       "city"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "search",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "query": {
+        "type": "string"
+       },
+       "limit": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "required": [
+       "query"
+      ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "ping",
+     "description": "d"
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "nested",
+     "description": "d",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "filter": {
+        "type": "object",
+        "properties": {
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       "flag": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "texts": [
+   "[get_weather(city=\"Paris\", unit='c')]",
+   "Let me check. [search(query=\"it's\", limit=2), nested(filter={'tags': ['a', \"b\"]}, flag=True), ping()]",
+   "[nested(filter=None, flag=False)]",
+   "[unknown_fn(a=1, b='x')]",
+   "[nested(flag=true, filter=null)]"
+  ],
+  "parallel": true,
+  "json_literals": true,
+  "undeclared": true
+ }
+]

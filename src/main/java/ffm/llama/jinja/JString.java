@@ -191,7 +191,15 @@ final class JString {
                 end -= Character.charCount(cp);
             }
         }
-        return substring(start, end);
+        // unlike a slice, a part that is stripped away is dropped, also when none is left, as in llama.cpp
+        JString out = new JString();
+        int offset = 0;
+        for (Part part : parts) {
+            int from = Math.max(start, offset), to = Math.min(end, offset + part.text().length());
+            if (from < to) out.parts.add(new Part(part.mark(), part.text().substring(from - offset, to - offset)));
+            offset += part.text().length();
+        }
+        return out;
     }
     
     private static boolean matches(int cp, String chars) {

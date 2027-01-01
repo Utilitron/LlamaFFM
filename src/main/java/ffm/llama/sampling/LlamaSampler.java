@@ -25,6 +25,8 @@ public class LlamaSampler implements AutoCloseable {
     private final MemorySegment samplerChain;
     private final MemorySegment vocabPtr;
     private MemorySegment grammarSampler;
+    /** The tokens the grammar reads before the output, again after each reset */
+    private int[] grammarPrefill = new int[0];
     
     /** Samplers that look at the tokens so far, including the prompt */
     private final List<MemorySegment> historySamplers = new ArrayList<>();
@@ -194,7 +196,8 @@ public class LlamaSampler implements AutoCloseable {
             
             MemorySegment sampler;
             if (grammar.isLazy()) {
-                List<String> patterns = grammar.triggerWords().stream().map(LlamaSampler::escapeRegex).toList();
+                List<String> patterns = new ArrayList<>(grammar.triggerWords().stream().map(LlamaSampler::escapeRegex).toList());
+                patterns.addAll(grammar.triggerPatterns());
                 int[] tokens = grammar.triggerTokens().stream().mapToInt(Integer::intValue).toArray();
                 sampler = (MemorySegment) LlamaBindings.llama_sampler_init_grammar_lazy_patterns.invoke(vocabPtr, gbnf, root,
                         stringArray(arena, patterns), (long) patterns.size(),
@@ -205,7 +208,40 @@ public class LlamaSampler implements AutoCloseable {
             if (sampler.equals(MemorySegment.NULL)) {
                 throw new IllegalArgumentException("Invalid grammar: " + grammar.gbnf());
             }
+            if (!grammar.isLazy() && !grammar.prefill().isEmpty()) {
+                try {
+                    grammarPrefill = prefillTokens(grammar.prefill());
+                    for (int token : grammarPrefill) LlamaBindings.llama_sampler_accept.invoke(sampler, token);
+                } catch (Throwable t) {
+                    LlamaBindings.llama_sampler_free.invoke(sampler);
+                    throw new IllegalArgumentException("The grammar does not accept its prefill: " + grammar.prefill(), t);
+                }
+            }
             return sampler;
+        }
+    }
+    
+    /** The prefill's tokens, as llama.cpp's common_sampling_init finds them */
+    private int[] prefillTokens(String text) throws Throwable {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment textSeg = arena.allocateFrom(text);
+            int textLen = Math.toIntExact(textSeg.byteSize() - 1);
+            int max = textLen + 16;
+            MemorySegment buf = arena.allocate(ValueLayout.JAVA_INT, max);
+            int n = (int) LlamaBindings.llama_tokenize.invoke(vocabPtr, textSeg, textLen, buf, max, false, true);
+            if (n < 0) throw new IllegalStateException("Tokenization failed with code: " + n);
+            List<Integer> out = new ArrayList<>();
+            MemorySegment piece = arena.allocate(256);
+            for (int i = 0; i < n; i++) {
+                int token = buf.getAtIndex(ValueLayout.JAVA_INT, i);
+                if (i == 0 && !Character.isWhitespace(text.charAt(0))) {
+                    // Some tokenizers add a space before the first special token
+                    int len = (int) LlamaBindings.llama_token_to_piece.invoke(vocabPtr, token, piece, 256, 0, true);
+                    if (len > 0 && Character.isWhitespace((char) piece.get(ValueLayout.JAVA_BYTE, 0))) continue;
+                }
+                out.add(token);
+            }
+            return out.stream().mapToInt(Integer::intValue).toArray();
         }
     }
     
@@ -299,7 +335,10 @@ public class LlamaSampler implements AutoCloseable {
     public void resetHistory() {
         ensureNotClosed();
         try {
-            if (grammarSampler != null) LlamaBindings.llama_sampler_reset.invoke(grammarSampler);
+            if (grammarSampler != null) {
+                LlamaBindings.llama_sampler_reset.invoke(grammarSampler);
+                for (int token : grammarPrefill) LlamaBindings.llama_sampler_accept.invoke(grammarSampler, token);
+            }
             for (MemorySegment sampler : historySamplers) LlamaBindings.llama_sampler_reset.invoke(sampler);
         } catch (Throwable t) {
             throw new RuntimeException("Failed to reset the sampler", t);
@@ -398,16 +437,28 @@ public class LlamaSampler implements AutoCloseable {
     /**
      * A GBNF grammar that the output has to follow
      *
-     * @param triggerWords  The grammar starts at the first of these texts in the output, which must be part of what it matches
-     * @param triggerTokens The grammar starts at the first of these tokens, which must be part of what it matches.
-     *                      Without any trigger, the grammar applies from the start
+     * @param triggerWords    The grammar starts at the first of these texts in the output, which must be part of what it matches
+     * @param triggerTokens   The grammar starts at the first of these tokens, which must be part of what it matches.
+     *                        Without any trigger, the grammar applies from the start
+     * @param triggerPatterns The grammar starts where the first of these regular expressions matches, from the
+     *                        expression's first group if it has one, else from the match
+     * @param prefill         Text that the grammar reads before the output, for a grammar without triggers. A chat
+     *                        template's grammar starts with the generation prompt, which is already in the prompt
      */
-    public record LlamaGrammar(String gbnf, String rootRule, List<String> triggerWords, List<Integer> triggerTokens) {
+    public record LlamaGrammar(String gbnf, String rootRule, List<String> triggerWords, List<Integer> triggerTokens,
+                               List<String> triggerPatterns, String prefill) {
         public LlamaGrammar {
             triggerWords = List.copyOf(triggerWords);
             triggerTokens = List.copyOf(triggerTokens);
+            triggerPatterns = triggerPatterns == null ? List.of() : List.copyOf(triggerPatterns);
+            if (prefill == null) prefill = "";
             // An empty text would be found everywhere
             if (triggerWords.contains("")) throw new IllegalArgumentException("A trigger word must not be empty");
+            if (triggerPatterns.contains("")) throw new IllegalArgumentException("A trigger pattern must not be empty");
+        }
+        
+        public LlamaGrammar(String gbnf, String rootRule, List<String> triggerWords, List<Integer> triggerTokens) {
+            this(gbnf, rootRule, triggerWords, triggerTokens, List.of(), "");
         }
         
         public LlamaGrammar(String gbnf, String rootRule) {
@@ -436,7 +487,7 @@ public class LlamaSampler implements AutoCloseable {
         }
         
         public boolean isLazy() {
-            return !triggerWords.isEmpty() || !triggerTokens.isEmpty();
+            return !triggerWords.isEmpty() || !triggerTokens.isEmpty() || !triggerPatterns.isEmpty();
         }
     }
     

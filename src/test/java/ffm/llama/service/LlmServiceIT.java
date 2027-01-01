@@ -2,6 +2,9 @@ package ffm.llama.service;
 
 import ffm.llama.IntegrationTestBase;
 import ffm.llama.binding.LlamaBindings;
+import ffm.llama.chat.ChatRequest;
+import ffm.llama.chat.Message;
+import ffm.llama.json.Json;
 import ffm.llama.message.ChatMessage;
 import ffm.llama.message.MessageRole;
 import ffm.llama.message.ToolMessage;
@@ -184,6 +187,31 @@ class LlmServiceIT extends IntegrationTestBase {
                 String name = service.loadModel(modelPath, config().build(), 1);
                 assertEquals(name, service.loadModel(modelPath, config().build(), 1));
                 assertThrows(RuntimeException.class, () -> service.loadModel(other.toString(), config().build(), 1));
+            }
+        }
+        
+        @Test
+        @DisplayName("Should chat with the model's template, keeping the answer to a JSON schema and streaming its content")
+        void shouldChatWithJsonSchema() {
+            try (LlmService service = new LlmService()) {
+                String name = service.loadModel(modelPath, config().build(), 1);
+                ChatRequest request = ChatRequest.builder().message(Message.user("Yes or no?"))
+                        .jsonSchema("{\"type\":\"object\",\"properties\":{\"answer\":{\"enum\":[\"yes\",\"no\"]}},\"required\":[\"answer\"]}")
+                        .build();
+                StringBuilder streamed = new StringBuilder();
+                LlmService.ChatResult result = service.chat(name, request, LlamaSampler.SamplerConfig.greedy(), 48, delta -> {
+                    streamed.append(delta.content());
+                    return true;
+                });
+                Object answer = ((Map<?, ?>) Json.parse(result.message().content())).get("answer");
+                assertTrue(Set.of("yes", "no").contains(answer), result.text());
+                assertTrue(result.message().toolCalls().isEmpty());
+                assertEquals(result.message().content(), streamed.toString());
+                assertTrue(result.generation().generatedTokens() > 0);
+                
+                LlmService.ChatResult stopped = service.chat(name, request, LlamaSampler.SamplerConfig.greedy(), 0, delta -> false);
+                assertEquals(GenerationResult.FinishReason.CALLBACK, stopped.generation().finishReason());
+                assertThrows(IllegalArgumentException.class, () -> service.chat("missing", request));
             }
         }
         
