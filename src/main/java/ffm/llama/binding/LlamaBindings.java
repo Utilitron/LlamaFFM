@@ -305,6 +305,13 @@ public class LlamaBindings {
     public static final MethodHandle llama_state_seq_set_data;
     public static final MethodHandle llama_state_seq_save_file;
     public static final MethodHandle llama_state_seq_load_file;
+    public static final MethodHandle llama_memory_seq_pos_min;
+    public static final MethodHandle llama_n_seq_max;
+    public static final MethodHandle llama_state_load_file;
+    public static final MethodHandle llama_state_save_file;
+    public static final MethodHandle llama_state_seq_get_size_ext;
+    public static final MethodHandle llama_state_seq_get_data_ext;
+    public static final MethodHandle llama_state_seq_set_data_ext;
     
     // ============================================================================
     // PERFORMANCE TELEMETRY - For monitoring offloading efficiency
@@ -644,6 +651,34 @@ public class LlamaBindings {
             llama_state_seq_load_file = bind("llama_state_seq_load_file",
                     FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
                             ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS)
+            );
+            
+            llama_memory_seq_pos_min = bind("llama_memory_seq_pos_min",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
+            );
+            
+            llama_n_seq_max = bind("llama_n_seq_max",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_state_load_file = bind("llama_state_load_file",
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS)
+            );
+            
+            llama_state_save_file = bind("llama_state_save_file",
+                    FunctionDescriptor.of(ValueLayout.JAVA_BOOLEAN, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)
+            );
+            
+            llama_state_seq_get_size_ext = bind("llama_state_seq_get_size_ext",
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT)
+            );
+            
+            llama_state_seq_get_data_ext = bind("llama_state_seq_get_data_ext",
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT)
+            );
+            
+            llama_state_seq_set_data_ext = bind("llama_state_seq_set_data_ext",
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT)
             );
             
             // Performance telemetry

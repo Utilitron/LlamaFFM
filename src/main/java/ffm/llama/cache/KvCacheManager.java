@@ -194,6 +194,23 @@ public class KvCacheManager {
     }
     
     /**
+     * Get the first position that a sequence still holds. Above 0 after old tokens were discarded, for example by a
+     * sliding attention window.
+     * Returns -1 if sequence is empty
+     */
+    public int getMinSequencePosition(int seqId) {
+        try {
+            MemorySegment memHandle = getMemoryHandle();
+            if (memHandle.equals(MemorySegment.NULL)) {
+                return -1;   // context not yet used
+            }
+            return (int) LlamaBindings.llama_memory_seq_pos_min.invokeExact(memHandle, seqId);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to get min sequence position", t);
+        }
+    }
+    
+    /**
      * Get the maximum position in a sequence
      * Returns -1 if sequence is empty
      */
