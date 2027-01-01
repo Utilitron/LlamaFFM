@@ -61,6 +61,21 @@ jobs:
         with:
           name: test-model
           path: src/test/resources
+      - name: Cache the vision model
+        if: matrix.platform == 'linux-x64' && matrix.java == 25
+        uses: actions/cache@v6
+        with:
+          path: vision
+          key: vision-smolvlm-256m-q8
+      - name: Download the vision model
+        if: matrix.platform == 'linux-x64' && matrix.java == 25
+        run: |
+          mkdir -p vision
+          for f in SmolVLM-256M-Instruct-Q8_0.gguf mmproj-SmolVLM-256M-Instruct-Q8_0.gguf; do
+            [ -f "vision/$f" ] || curl -sSfL -o "vision/$f" "https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF/resolve/main/$f"
+          done
+          echo "LLAMA_TEST_VISION_MODEL=$PWD/vision/SmolVLM-256M-Instruct-Q8_0.gguf" >> "$GITHUB_ENV"
+          echo "LLAMA_TEST_VISION_MMPROJ=$PWD/vision/mmproj-SmolVLM-256M-Instruct-Q8_0.gguf" >> "$GITHUB_ENV"
       - name: Test, with the libraries from the jar
         env:
           LLAMA_TEST_MODEL_RESOURCE: test-model.gguf
