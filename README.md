@@ -112,7 +112,7 @@ Set `LLAMA_LIB_PATH` to the llama library of any build from **b10398** (August 2
 export LLAMA_LIB_PATH=/path/to/llama.cpp/build/bin/libllama.so
 ```
 
-Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since b13876. LlamaFFM then reads the new structs from that build's `llama.h`, which it finds by itself in llama.cpp's source tree or installation. Elsewhere, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build.
+Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since b13885. LlamaFFM then reads the new structs from that build's `llama.h`, which it finds by itself in llama.cpp's source tree or installation. Elsewhere, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build.
 
 If nothing fits the library, LlamaFFM refuses to start and says why. If your build lacks something, only that setting or function fails, with an `UnsupportedOperationException` that names it. `LlamaBindings.has("llama_...")` tells whether the library has a function.
 

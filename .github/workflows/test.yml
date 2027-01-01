@@ -11,7 +11,7 @@ permissions:
 
 env:
   # llama.cpp's own release, which the tests run against. LlamaFFM does not ship it
-  LLAMA_BUILD: b13741
+  LLAMA_BUILD: b13885
 
 concurrency:
   group: test-${{ github.workflow }}-${{ github.ref }}
@@ -46,10 +46,10 @@ jobs:
           - { platform: windows-x64, os: windows-2025, java: 25, file: bin-win-cpu-x64.zip, library: llama.dll }
           # Temurin has no Java 25 for it
           - { platform: windows-arm64, os: windows-11-arm, java: 25, jdk: microsoft, file: bin-win-cpu-arm64.zip, library: llama.dll }
-          # The oldest release LlamaFFM supports, and the newest it knows without a llama.h
+          # The oldest release LlamaFFM supports, and b13741, which the released 1.0.0 needs
           - { platform: linux-x64, os: ubuntu-24.04, java: 25, file: bin-ubuntu-x64.tar.gz, library: libllama.so, build: b10400 }
-          - { platform: linux-x64, os: ubuntu-24.04, java: 25, file: bin-ubuntu-x64.tar.gz, library: libllama.so, build: b13876 }
-          - { platform: windows-x64, os: windows-2025, java: 25, file: bin-win-cpu-x64.zip, library: llama.dll, build: b13876 }
+          - { platform: linux-x64, os: ubuntu-24.04, java: 25, file: bin-ubuntu-x64.tar.gz, library: libllama.so, build: b13741 }
+          - { platform: windows-x64, os: windows-2025, java: 25, file: bin-win-cpu-x64.zip, library: llama.dll, build: b13741 }
     name: ${{ matrix.platform }}, Java ${{ matrix.java }}${{ matrix.build && format(', llama.cpp {0}', matrix.build) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40

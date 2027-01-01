@@ -38,7 +38,7 @@ public final class AudioStream implements AutoCloseable {
      *
      * @param stepMs audio encoded at each step, rounded up to the model's own step, or 0 for llama.cpp's default
      * @param prompt tokens that go out with the first rows, such as {@link LiveTranscriber#livePrompt} for LFM3-Audio
-     * @throws UnsupportedOperationException if the projector has no live audio, or libmtmd is older than b13741
+     * @throws UnsupportedOperationException if the projector has no live audio, or libmtmd is older than b12347
      */
     public static AudioStream open(MultimodalProjector projector, int stepMs, int[] prompt) {
         if (!projector.supportsAudioStream()) throw new UnsupportedOperationException("This projector does not take live audio");

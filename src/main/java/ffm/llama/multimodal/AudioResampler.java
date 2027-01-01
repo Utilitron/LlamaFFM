@@ -17,7 +17,7 @@ public final class AudioResampler implements AutoCloseable {
     private final MemorySegment handle;
     private final AtomicBoolean closed = new AtomicBoolean();
     
-    /** @throws UnsupportedOperationException if libmtmd is missing or older than b13741 */
+    /** @throws UnsupportedOperationException if libmtmd is missing or older than b12347 */
     public AudioResampler(int rateIn, int rateOut) {
         MtmdBindings.require();
         if (rateIn <= 0 || rateOut <= 0) throw new IllegalArgumentException("Rates must be positive");

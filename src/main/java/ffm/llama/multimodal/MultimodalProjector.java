@@ -131,7 +131,7 @@ public final class MultimodalProjector implements AutoCloseable {
     
     /**
      * @return whether the projector takes audio as it arrives, through an {@link AudioStream}
-     * @throws UnsupportedOperationException if libmtmd is older than b13741
+     * @throws UnsupportedOperationException if libmtmd is older than b12347
      */
     public boolean supportsAudioStream() {
         try {
