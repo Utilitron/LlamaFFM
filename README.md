@@ -388,6 +388,28 @@ To stop a long prompt while the model is still reading it, set a check on the co
 context.setAbortCheck(() -> cancelled.get());
 ```
 
+### Speculative Decoding (1.1.0)
+
+A drafter guesses the next few tokens, and the model checks all of them in one pass, so it writes several tokens for the cost of about one. The text is the same as without a drafter, because the model keeps only the guesses it would have picked itself.
+
+```java
+GenerationSession session = GenerationSession.builder()
+        .model(model).context(context)
+        .drafter(new NgramDrafter(), 16)   // at most 16 guesses at a time
+        .build();
+```
+
+`NgramDrafter` copies what followed the last few tokens earlier in the text. It needs no second model and helps most when the answer repeats the prompt, as in editing code. `DraftModelDrafter` asks a small model with the same vocabulary, such as Qwen2.5 0.5B for a larger Qwen2.5:
+
+```java
+try (LlamaModel small = new LlamaModel("qwen2.5-0.5b-instruct-q4_k_m.gguf", config);
+     DraftModelDrafter drafter = new DraftModelDrafter(small, model, 4096)) {
+    // use .drafter(drafter, 16)
+}
+```
+
+The 4096 is the draft model's context size. Another constructor takes a whole `ModelConfig` and how sure the draft model must be to keep guessing, 0.75 by default. Recurrent and hybrid models such as Mamba, encoder models, and sampling on the GPU can't be used with a drafter. On a CPU a draft model usually costs as much as it saves unless it is much smaller than the main model.
+
 ---
 
 ## Spring AI
