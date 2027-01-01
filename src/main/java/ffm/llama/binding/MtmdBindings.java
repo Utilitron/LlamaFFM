@@ -307,4 +307,61 @@ public final class MtmdBindings {
     private static void unsupported(String problem) {
         throw new UnsupportedOperationException(problem);
     }
+    
+    // Speech output, from b13741: llama.cpp's audio generation helper
+    
+    /** mtmd_gen_audio_info */
+    public static final StructLayout GEN_AUDIO_INFO = MemoryLayout.structLayout(
+            JAVA_INT.withName("type"), JAVA_INT.withName("sample_rate"), JAVA_INT.withName("n_channels"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("model_variant"), JAVA_INT.withName("n_voices"), MemoryLayout.paddingLayout(4)).withName("mtmd_gen_audio_info");
+    
+    /** mtmd_helper_gen_audio_inp, as b13741 lays it out; LlamaFFM writes over the build's own defaults */
+    public static final StructLayout GEN_AUDIO_INPUT = MemoryLayout.structLayout(
+            JAVA_BOOLEAN.withName("stream"), MemoryLayout.paddingLayout(3), JAVA_INT.withName("seq_id"),
+            ADDRESS.withName("prompt"), JAVA_LONG.withName("prompt_len"),
+            JAVA_INT.withName("n_past"), JAVA_INT.withName("out_mode"),
+            ADDRESS.withName("speaker_ref"), ADDRESS.withName("speaker_ref_text"), ADDRESS.withName("lang"),
+            JAVA_INT.withName("top_k"), JAVA_FLOAT.withName("top_p"), JAVA_FLOAT.withName("temp"), JAVA_INT.withName("seed"),
+            JAVA_FLOAT.withName("speed"), JAVA_FLOAT.withName("loudness"), JAVA_FLOAT.withName("cfg_scale"), JAVA_INT.withName("flow_steps"),
+            JAVA_INT.withName("out_type"), MemoryLayout.paddingLayout(4)).withName("mtmd_helper_gen_audio_inp");
+    
+    public static final VarHandle GEN_STREAM = genField("stream");
+    public static final VarHandle GEN_SEQ_ID = genField("seq_id");
+    public static final VarHandle GEN_PROMPT = genField("prompt");
+    public static final VarHandle GEN_PROMPT_LEN = genField("prompt_len");
+    public static final VarHandle GEN_SPEAKER_REF = genField("speaker_ref");
+    public static final VarHandle GEN_SPEAKER_REF_TEXT = genField("speaker_ref_text");
+    public static final VarHandle GEN_LANG = genField("lang");
+    public static final VarHandle GEN_TOP_K = genField("top_k");
+    public static final VarHandle GEN_TOP_P = genField("top_p");
+    public static final VarHandle GEN_TEMP = genField("temp");
+    public static final VarHandle GEN_SEED = genField("seed");
+    public static final VarHandle GEN_SPEED = genField("speed");
+    public static final VarHandle GEN_LOUDNESS = genField("loudness");
+    public static final VarHandle GEN_CFG_SCALE = genField("cfg_scale");
+    public static final VarHandle GEN_FLOW_STEPS = genField("flow_steps");
+    public static final VarHandle GEN_OUT_TYPE = genField("out_type");
+    
+    private static VarHandle genField(String name) {
+        return GEN_AUDIO_INPUT.varHandle(groupElement(name));
+    }
+    
+    public static final MethodHandle mtmd_gen_audio_get_info = bind("mtmd_gen_audio_get_info", FunctionDescriptor.of(GEN_AUDIO_INFO, ADDRESS));
+    public static final MethodHandle mtmd_gen_audio_voice_name = bind("mtmd_gen_audio_voice_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    public static final MethodHandle mtmd_gen_audio_get_voice = bind("mtmd_gen_audio_get_voice", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_gen_audio_g2p = bind("mtmd_gen_audio_g2p", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG));
+    public static final MethodHandle mtmd_helper_gen_audio_inp_default = bind("mtmd_helper_gen_audio_inp_default", FunctionDescriptor.of(GEN_AUDIO_INPUT));
+    public static final MethodHandle mtmd_helper_gen_audio_init = bind("mtmd_helper_gen_audio_init", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_helper_gen_audio_free = bind("mtmd_helper_gen_audio_free", FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle mtmd_helper_gen_audio_reset = bind("mtmd_helper_gen_audio_reset", FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle mtmd_helper_gen_audio_max_frames = bind("mtmd_helper_gen_audio_max_frames", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+    public static final MethodHandle mtmd_helper_gen_audio_set_input = bind("mtmd_helper_gen_audio_set_input", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_helper_gen_audio_step_prompt = bind("mtmd_helper_gen_audio_step_prompt", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+    public static final MethodHandle mtmd_helper_gen_audio_step_gen = bind("mtmd_helper_gen_audio_step_gen",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_helper_gen_audio_next_is_text = bind("mtmd_helper_gen_audio_next_is_text", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+    public static final MethodHandle mtmd_helper_gen_audio_get_logit_bias = bind("mtmd_helper_gen_audio_get_logit_bias", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_helper_gen_audio_get_output = bind("mtmd_helper_gen_audio_get_output",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_helper_gen_audio_flush = bind("mtmd_helper_gen_audio_flush", FunctionDescriptor.of(JAVA_INT, ADDRESS));
 }

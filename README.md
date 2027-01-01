@@ -478,6 +478,17 @@ try (LiveTranscriber live = new LiveTranscriber(projector, context)) {
 
 `pause()` writes down what was said so far and takes more audio after it. `AudioResampler` changes a microphone's rate, such as 48 kHz, to the projector's. `AudioStream` is the lower-level stream, for other uses. For an audio file, `TranscriptionPrompt.of(model, language, seconds, context)` gives the prompt that llama.cpp uses for the model, such as `Perform ASR in German.` for LFM3-Audio.
 
+Some projectors speak, such as those of LFM3-Audio, Qwen3-TTS, Kokoro and Chatterbox. `SpeechSynthesizer` runs them as llama.cpp's `llama-tts` does:
+
+```java
+try (SpeechSynthesizer tts = new SpeechSynthesizer(projector, context)) {
+    Speech speech = tts.speak("Hello world", SpeechOptions.defaults().withVoice("male"));
+    Files.write(Path.of("hello.wav"), speech.toWav());
+}
+```
+
+`speak(text, options, piece -> ...)` hands over the audio as it is made. `SpeechSynthesizer.info(projector)` tells whether a projector can speak, its sample rate and its voices. `SpeechOptions` sets the language, the voice or a recording of a voice to copy, the sampling of the audio, and the speed and loudness for the models that take them.
+
 Models that read images with non-causal attention, such as Gemma 3, need a physical batch as large as an image's tokens. A model that places image tokens in two dimensions, such as Qwen2-VL, takes more positions than tokens, which `MediaPrompt.getPositionCount()` reports.
 
 ## Spring AI
