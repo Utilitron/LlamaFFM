@@ -70,7 +70,7 @@ record StructLayouts(StructLayout model, StructLayout context, LlamaHeader heade
     static StructLayouts find(Linker linker, SymbolLookup lookup, Path directory) throws Throwable {
         if (lookup.find("llama_version").isEmpty()) {
             throw new IllegalStateException("The loaded llama library is older than build b10398, the oldest that LlamaFFM supports."
-                    + " Use a newer build, or unset LLAMA_LIB_PATH to use the one in the LlamaFFM jar, if it has one for this platform.");
+                    + " Use a newer build.");
         }
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment model = defaults(linker, lookup, arena, MODEL);

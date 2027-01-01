@@ -18,8 +18,8 @@ import java.nio.file.Path;
 public abstract class IntegrationTestBase {
     
     /**
-     * Tries to load the native library the way LlamaFFM does: from LLAMA_LIB_PATH,
-     * the libraries that native/fetch.py downloaded, or java.library.path.
+     * Tries to load the native library the way LlamaFFM does: from LLAMA_LIB_PATH
+     * or java.library.path.
      *
      * @return true if the library loaded successfully
      */
