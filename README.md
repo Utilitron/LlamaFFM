@@ -142,7 +142,7 @@ With the prebuilt libraries, also start Java in the library's directory. If you 
 
 To use a GPU, take a build for it and set `gpuLayers(99)` in `ModelConfig`.
 
-On Windows, with a CPU that has AMX (Intel Xeon from the 4th generation on), b13741 can crash when it closes a model with Q4_0, Q4_1, Q8_0 or K-quant weights on the CPU. It is a llama.cpp bug, fixed in b13800. Load such models with `repackWeights(false)` in `ModelConfig`.
+On Windows, with a CPU that has AMX (Intel Xeon from the 4th generation on), b13741 can crash when it closes a model with Q4_0, Q4_1, Q8_0 or K-quant weights on the CPU. It is a llama.cpp bug, fixed in b13800. LlamaFFM 1.0.0 cannot avoid it, because it works with b13741 only: use LlamaFFM 1.1.0 with b13800 or newer.
 
 ---
 
