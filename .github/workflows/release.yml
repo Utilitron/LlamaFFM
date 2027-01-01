@@ -25,8 +25,6 @@ jobs:
           server-id: central
           server-username: CENTRAL_USERNAME
           server-password: CENTRAL_PASSWORD
-      - name: Download the llama.cpp libraries for all platforms
-        run: python3 native/fetch.py
       - name: Sign and upload
         env:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}

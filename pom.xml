@@ -68,15 +68,6 @@
     </dependencies>
 
     <build>
-        <resources>
-            <resource>
-                <directory>src/main/resources</directory>
-            </resource>
-            <!-- The llama.cpp libraries, if native/fetch.py has downloaded them -->
-            <resource>
-                <directory>native/libs</directory>
-            </resource>
-        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -145,10 +136,6 @@
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-source-plugin</artifactId>
                         <version>3.4.0</version>
-                        <configuration>
-                            <!-- Keeps the llama.cpp libraries out of the sources jar -->
-                            <excludeResources>true</excludeResources>
-                        </configuration>
                         <executions>
                             <execution>
                                 <id>attach-sources</id>
@@ -196,16 +183,6 @@
                                     <rules>
                                         <requireReleaseVersion/>
                                         <requireReleaseDeps/>
-                                        <requireFilesExist>
-                                            <message>Run native/fetch.py first, or the jar has no llama.cpp libraries</message>
-                                            <files>
-                                                <file>${project.basedir}/native/libs/ffm/llama/native/linux-x64/files.txt</file>
-                                                <file>${project.basedir}/native/libs/ffm/llama/native/linux-arm64/files.txt</file>
-                                                <file>${project.basedir}/native/libs/ffm/llama/native/macos-arm64/files.txt</file>
-                                                <file>${project.basedir}/native/libs/ffm/llama/native/windows-x64/files.txt</file>
-                                                <file>${project.basedir}/native/libs/ffm/llama/native/windows-arm64/files.txt</file>
-                                            </files>
-                                        </requireFilesExist>
                                     </rules>
                                 </configuration>
                             </execution>

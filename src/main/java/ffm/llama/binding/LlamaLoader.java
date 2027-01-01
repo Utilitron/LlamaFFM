@@ -21,14 +21,11 @@ import java.util.Optional;
  * JVM‑crashing {@link UnsatisfiedLinkError} (the error will still be
  * thrown, but only inside {@code load()} itself and after the class
  * has been fully initialised).
- * <p>The first of these that exists is used:
+ * <p>LlamaFFM does not come with llama.cpp. It uses your own build, from
+ * the first of these:
  * <ol>
  *   <li>The file that the environment variable <code>LLAMA_LIB_PATH</code>
  *       names (e.g., <code>/opt/llama/libllama.so</code>).</li>
- *   <li>The library inside the LlamaFFM jar, if it has one for this
- *       platform. It is unpacked into the user's cache directory, or into
- *       the one that the system property <code>llamaffm.native.dir</code>
- *       names.</li>
  *   <li>{@code System.loadLibrary("llama")}, which searches the standard
  *       <code>java.library.path</code>.</li>
  * </ol>
@@ -71,35 +68,17 @@ public final class LlamaLoader {
     private static Path loadLibrary() {
         String path = System.getenv("LLAMA_LIB_PATH");
         if (path != null) {
-            if (NativeLibrary.platform().startsWith("windows")) loadDependencies(directoryOf(Path.of(path)));
+            if (System.getProperty("os.name").startsWith("Windows")) loadDependencies(directoryOf(Path.of(path)));
             System.load(path);
             return directoryOf(Path.of(path));
-        }
-        
-        UnsatisfiedLinkError bundledError = null;
-        String resources = NativeLibrary.resourceDirectory(NativeLibrary.platform());
-        if (NativeLibrary.isBundled(resources)) {
-            try {
-                Path last = null;
-                for (Path library : NativeLibrary.unpack(resources)) {
-                    System.load(library.toString());
-                    last = library;
-                }
-                return directoryOf(last);
-            } catch (IOException | UnsatisfiedLinkError e) {
-                bundledError = new UnsatisfiedLinkError("Cannot use the llama.cpp library in the LlamaFFM jar: " + e.getMessage()
-                        + ". Install what is missing (see the README), or set LLAMA_LIB_PATH to your own build.");
-                bundledError.initCause(e);
-            }
         }
         
         try {
             System.loadLibrary("llama");
         } catch (UnsatisfiedLinkError e) {
-            if (bundledError != null) throw bundledError;
-            UnsatisfiedLinkError error = new UnsatisfiedLinkError("This LlamaFFM jar has no llama.cpp library for "
-                    + NativeLibrary.platform() + ", and none was found: " + e.getMessage()
-                    + ". Set LLAMA_LIB_PATH to the path of your own build.");
+            UnsatisfiedLinkError error = new UnsatisfiedLinkError("LlamaFFM needs a llama.cpp library. Build or download one, "
+                    + "and set the environment variable LLAMA_LIB_PATH to its " + System.mapLibraryName("llama")
+                    + " (" + e.getMessage() + ")");
             error.initCause(e);
             throw error;
         }
