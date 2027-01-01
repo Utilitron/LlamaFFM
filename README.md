@@ -460,6 +460,14 @@ try (MultimodalProjector projector = new MultimodalProjector(model, "mmproj-Smol
 
 Each marker in the text is replaced by the next image or audio. The prompt has to follow the model's own chat format. `Media.fromFile` reads JPEG, PNG, GIF, BMP, TGA and PNM images, and WAV, MP3 and FLAC audio. `Media.fromRgb` and `Media.fromAudio` take pixels or samples instead. `MultimodalProjector.capabilities(path)` tells what a projector file can do without loading it.
 
+Videos work with any model that sees. llama.cpp takes frames from the video, 4 a second by default, and writes the time between them in the format the model knows, such as Qwen3-VL's or LFM3's:
+
+```java
+Media video = Media.fromFile(projector, Path.of("clip.mp4"), VideoOptions.defaults().withFps(1));
+```
+
+llama.cpp reads videos with ffmpeg, which must be installed, with a `libmtmd` built with `MTMD_VIDEO`. `projector.supportsVideo()` tells whether it is. Without ffmpeg, pass your own `VideoDecoder` with `VideoOptions.withDecoder`, and llama.cpp asks it for the frames. The frames are read while the prompt is tokenized, so a video goes into one prompt only. `Media.probe(bytes, options)` tells what a file holds, and its size and length, without decoding it.
+
 Models that read images with non-causal attention, such as Gemma 3, need a physical batch as large as an image's tokens. A model that places image tokens in two dimensions, such as Qwen2-VL, takes more positions than tokens, which `MediaPrompt.getPositionCount()` reports.
 
 ## Spring AI
