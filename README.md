@@ -45,7 +45,7 @@ cmake --build llama.cpp/build --config Release --target llama -j
 export LLAMA_LIB_PATH="$PWD/llama.cpp/build/bin/libllama.so"
 ```
 
-This builds the newest llama.cpp for the CPU. If it is too new for LlamaFFM, add `-b b13741` to the first command to get the build we test with. For a GPU, add its option to the second command, such as `-DGGML_CUDA=ON` or `-DGGML_VULKAN=ON`. See [llama.cpp's build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md).
+This builds the newest llama.cpp for the CPU. If it is too new for LlamaFFM, add `-b b13885` to the first command to get the build we test with. For a GPU, add its option to the second command, such as `-DGGML_CUDA=ON` or `-DGGML_VULKAN=ON`. See [llama.cpp's build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md).
 
 **2. Download LlamaFFM and a small model** (about 1.1 GB):
 
@@ -113,11 +113,13 @@ Tell LlamaFFM where your llama.cpp library is in one of two ways:
 - Set `LLAMA_LIB_PATH` to the path of `libllama.so` (Linux), `libllama.dylib` (macOS) or `llama.dll` (Windows).
 - Put its directory on Java's library path, `java.library.path`.
 
-Any shared library build from **b10398** (August 2026) on works, compiled or downloaded. Build b13741 is the one we test every change with.
+Any shared library build from **b10398** (August 2026) on works, compiled or downloaded. Build b13885 is the one we test every change with.
 
 To use a GPU, build llama.cpp for it and set `gpuLayers(99)` in `ModelConfig`.
 
-Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since the builds that LlamaFFM knows, which go up to b13876. LlamaFFM then reads the new structs from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build. The same goes for forks.
+Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since the builds that LlamaFFM knows, which go up to b13885. LlamaFFM then reads the new structs from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build. The same goes for forks.
+
+On Windows, use b13800 or newer if your CPU has AMX, such as Intel Xeon from the 4th generation (Sapphire Rapids) on. Older builds corrupt the heap and crash when they close a model whose weights were repacked for AMX, which happens for Q4_0, Q4_1, Q8_0, Q4_K, Q5_K, Q6_K and IQ4_XS weights on the CPU. With an older build, load such models with `ModelConfig` `repackWeights(false)`.
 
 LlamaFFM is tested on the CPU on Linux, Windows (both x64 and arm64) and macOS (arm64), and with 12 llama.cpp releases on Linux. GPU builds are not tested yet. If you try one, please [open an issue](https://github.com/Utilitron/LlamaFFM/issues) and say how it went.
 
