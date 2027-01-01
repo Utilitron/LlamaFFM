@@ -44,7 +44,8 @@ jobs:
         run: |
           # Signs as a release does. The enforcer would refuse the snapshot version
           mvn -B -ntp -N verify -Prelease,central -DskipTests -Denforcer.skip=true
-          curl -sSf "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x$FINGERPRINT" | gpg --batch --import
+          # A new key does not reach all of the key server's machines at once
+          curl -sSf --retry 8 --retry-delay 5 --retry-all-errors "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x$FINGERPRINT" | gpg --batch --import
           signatures=$(find target -name '*.asc')
           [ -n "$signatures" ] || { echo "::error::Nothing was signed"; exit 1; }
           for signature in $signatures; do
