@@ -1,6 +1,7 @@
 package ffm.llama.multimodal;
 
 import ffm.llama.binding.MtmdBindings;
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.NativeMemoryUtils;
 
 import java.lang.foreign.Arena;
@@ -73,10 +74,8 @@ public final class Media implements AutoCloseable {
             } finally {
                 if (decoder != null) decoder.close();
             }
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException("Failed to read the media", t);
+            throw NativeCalls.failure("Failed to read the media", t, IllegalStateException::new);
         }
     }
     
@@ -171,10 +170,8 @@ public final class Media implements AutoCloseable {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment data = arena.allocateFrom(ValueLayout.JAVA_BYTE, rgb);
             return checked((MemorySegment) MtmdBindings.mtmd_bitmap_init.invokeExact(width, height, data));
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException("Failed to create the image", t);
+            throw NativeCalls.failure("Failed to create the image", t, IllegalStateException::new);
         }
     }
     
@@ -187,10 +184,8 @@ public final class Media implements AutoCloseable {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment data = arena.allocateFrom(ValueLayout.JAVA_FLOAT, samples);
             return checked((MemorySegment) MtmdBindings.mtmd_bitmap_init_from_audio.invokeExact((long) samples.length, data));
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException("Failed to create the audio", t);
+            throw NativeCalls.failure("Failed to create the audio", t, IllegalStateException::new);
         }
     }
     
@@ -221,7 +216,7 @@ public final class Media implements AutoCloseable {
         try {
             return (boolean) MtmdBindings.mtmd_bitmap_is_audio.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Media.isAudio failed", t, IllegalStateException::new);
         }
     }
     
@@ -230,7 +225,7 @@ public final class Media implements AutoCloseable {
         try {
             return (int) MtmdBindings.mtmd_bitmap_get_nx.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Media.getWidth failed", t, IllegalStateException::new);
         }
     }
     
@@ -239,7 +234,7 @@ public final class Media implements AutoCloseable {
         try {
             return (int) MtmdBindings.mtmd_bitmap_get_ny.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Media.getHeight failed", t, IllegalStateException::new);
         }
     }
     
@@ -250,7 +245,7 @@ public final class Media implements AutoCloseable {
             MemorySegment data = (MemorySegment) MtmdBindings.mtmd_bitmap_get_data.invokeExact(ptr());
             return data.reinterpret(size).toArray(ValueLayout.JAVA_BYTE);
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Media.getData failed", t, IllegalStateException::new);
         }
     }
     
@@ -263,7 +258,7 @@ public final class Media implements AutoCloseable {
             MemorySegment id = (MemorySegment) MtmdBindings.mtmd_bitmap_get_id.invokeExact(ptr());
             return id.equals(MemorySegment.NULL) ? "" : NativeMemoryUtils.readCString(id);
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Media.getId failed", t, IllegalStateException::new);
         }
     }
     
@@ -271,7 +266,7 @@ public final class Media implements AutoCloseable {
         try (Arena arena = Arena.ofConfined()) {
             MtmdBindings.mtmd_bitmap_set_id.invokeExact(ptr(), arena.allocateFrom(id));
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Media.setId failed", t, IllegalStateException::new);
         }
     }
     
@@ -287,7 +282,7 @@ public final class Media implements AutoCloseable {
             MtmdBindings.mtmd_bitmap_free.invokeExact(bitmap);
             if (!video.equals(MemorySegment.NULL)) MtmdBindings.mtmd_helper_video_free.invokeExact(video);
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Media.close failed", t, IllegalStateException::new);
         } finally {
             if (decoder != null) decoder.close();
         }

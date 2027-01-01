@@ -5,6 +5,7 @@ import ffm.llama.binding.LlamaBindings;
 import ffm.llama.config.QuantizeConfig;
 import ffm.llama.enums.ModelFileType;
 import ffm.llama.enums.TensorType;
+import ffm.llama.utils.NativeCalls;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -62,10 +63,8 @@ public final class ModelQuantizer {
             existed = true;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to quantize " + input, t);
+            throw NativeCalls.failure("Failed to quantize " + input, t);
         } finally {
             // Do not leave half a model behind
             if (!existed && !config.isKeepSplit()) {

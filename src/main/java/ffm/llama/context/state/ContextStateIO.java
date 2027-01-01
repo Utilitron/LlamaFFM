@@ -1,6 +1,7 @@
 package ffm.llama.context.state;
 
 import ffm.llama.binding.LlamaBindings;
+import ffm.llama.utils.NativeCalls;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,7 +32,7 @@ public class ContextStateIO {
         try {
             return (long) LlamaBindings.llama_state_get_size.invoke(ctx);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get state size", t);
+            throw NativeCalls.failure("Failed to get state size", t);
         }
     }
     
@@ -45,7 +46,7 @@ public class ContextStateIO {
         try {
             return (long) LlamaBindings.llama_state_get_data.invoke(ctx, dst, dstSize);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to save state", t);
+            throw NativeCalls.failure("Failed to save state", t);
         }
     }
     
@@ -57,7 +58,7 @@ public class ContextStateIO {
         try {
             return (long) LlamaBindings.llama_state_set_data.invoke(ctx, src, srcSize);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to load state", t);
+            throw NativeCalls.failure("Failed to load state", t);
         }
     }
     
@@ -84,7 +85,7 @@ public class ContextStateIO {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to save sequence to file", t);
+            throw NativeCalls.failure("Failed to save sequence to file", t);
         }
     }
     
@@ -123,7 +124,7 @@ public class ContextStateIO {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to load sequence from file", t);
+            throw NativeCalls.failure("Failed to load sequence from file", t);
         }
     }
     
@@ -139,7 +140,7 @@ public class ContextStateIO {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to save state to file", t);
+            throw NativeCalls.failure("Failed to save state to file", t);
         }
     }
     
@@ -160,7 +161,7 @@ public class ContextStateIO {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to load state from file", t);
+            throw NativeCalls.failure("Failed to load state from file", t);
         }
     }
     
@@ -180,7 +181,7 @@ public class ContextStateIO {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to save sequence " + seqId, t);
+            throw NativeCalls.failure("Failed to save sequence " + seqId, t);
         }
     }
     
@@ -197,7 +198,7 @@ public class ContextStateIO {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to load sequence " + seqId, t);
+            throw NativeCalls.failure("Failed to load sequence " + seqId, t);
         }
     }
     
@@ -217,7 +218,7 @@ public class ContextStateIO {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read the number of sequences", t);
+            throw NativeCalls.failure("Failed to read the number of sequences", t);
         }
     }
     

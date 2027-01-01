@@ -18,19 +18,27 @@ abstract class Node {
     
     /** Signals for break and continue, which pass through error handling */
     static final class BreakSignal extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        
         BreakSignal() { super(null, null, false, false); }
     }
     
     static final class ContinueSignal extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        
         ContinueSignal() { super(null, null, false, false); }
     }
     
     /** An error that already says where it happened */
     static final class RethrownException extends TemplateException {
+        private static final long serialVersionUID = 1L;
+        
         RethrownException(String message, Throwable cause) { super(message, cause); }
     }
     
     static final class NotImplementedException extends TemplateException {
+        private static final long serialVersionUID = 1L;
+        
         NotImplementedException(String message) { super("NotImplemented: " + message); }
     }
     

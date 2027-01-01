@@ -59,7 +59,7 @@ public final class GgufTensors {
         } catch (IOException | RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read " + path, t);
+            throw NativeCalls.failure("Failed to read " + path, t);
         } finally {
             if (gguf != null && gguf.address() != 0) {
                 try {

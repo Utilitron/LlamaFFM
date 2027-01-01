@@ -8,6 +8,7 @@ import ffm.llama.jinja.TtsNorm;
 import ffm.llama.model.LlamaModel;
 import ffm.llama.model.SpecialTokens;
 import ffm.llama.sampling.LlamaSampler;
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.NativeMemoryUtils;
 
 import java.lang.foreign.Arena;
@@ -80,10 +81,8 @@ public final class SpeechSynthesizer implements AutoCloseable {
         if (!info.canSpeak()) throw new UnsupportedOperationException("This projector does not make audio");
         try {
             handle = (MemorySegment) MtmdBindings.mtmd_helper_gen_audio_init.invokeExact(context.ptr(), projector.ptr());
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Creating the SpeechSynthesizer failed", t, IllegalStateException::new);
         }
         if (handle.equals(MemorySegment.NULL)) {
             throw new IllegalStateException("The context cannot run this model's speech; try a larger context, and enable logging to see why");
@@ -106,10 +105,8 @@ public final class SpeechSynthesizer implements AutoCloseable {
             return new Info(type >= 0 && type < TYPES.length ? TYPES[type] : "TYPE_" + type, out.get(ValueLayout.JAVA_INT, 4),
                     out.get(ValueLayout.JAVA_INT, 8), variant.equals(MemorySegment.NULL) ? null : NativeMemoryUtils.readCString(variant),
                     List.copyOf(voices));
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("SpeechSynthesizer.info failed", t, IllegalStateException::new);
         }
     }
     
@@ -190,10 +187,8 @@ public final class SpeechSynthesizer implements AutoCloseable {
             }
         } catch (UnsupportedOperationException e) {
             return "";
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("SpeechSynthesizer.pronounce failed", t, IllegalStateException::new);
         }
     }
     
@@ -314,10 +309,8 @@ public final class SpeechSynthesizer implements AutoCloseable {
                 }
                 return new Speech(concat(pieces), info.sampleRate(), Math.max(1, info.channels()));
             }
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException("Speaking failed", t);
+            throw NativeCalls.failure("Speaking failed", t, IllegalStateException::new);
         } finally {
             if (!voice.equals(MemorySegment.NULL)) {
                 try {
@@ -357,7 +350,7 @@ public final class SpeechSynthesizer implements AutoCloseable {
         try {
             MtmdBindings.mtmd_helper_gen_audio_free.invokeExact(handle);
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("SpeechSynthesizer.close failed", t, IllegalStateException::new);
         }
     }
 }

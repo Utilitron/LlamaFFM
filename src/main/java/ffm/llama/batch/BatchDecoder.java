@@ -2,6 +2,7 @@ package ffm.llama.batch;
 
 import ffm.llama.binding.BatchBindings;
 import ffm.llama.binding.LlamaBindings;
+import ffm.llama.utils.NativeCalls;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
@@ -63,7 +64,7 @@ public class BatchDecoder {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to decode batch", t);
+            throw NativeCalls.failure("Failed to decode batch", t);
         }
     }
     
@@ -76,7 +77,7 @@ public class BatchDecoder {
             BatchBindings.llama_batch_ext_free.invoke(extendedBatch);
             extendedBatch = null;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to free batch", t);
+            throw NativeCalls.failure("Failed to free batch", t);
         }
     }
     
@@ -88,7 +89,7 @@ public class BatchDecoder {
         try {
             return (MemorySegment) LlamaBindings.llama_get_logits.invoke(ctx);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get logits", t);
+            throw NativeCalls.failure("Failed to get logits", t);
         }
     }
     
@@ -99,7 +100,7 @@ public class BatchDecoder {
         try {
             return (MemorySegment) LlamaBindings.llama_get_logits_ith.invoke(ctx, i);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get logits", t);
+            throw NativeCalls.failure("Failed to get logits", t);
         }
     }
     
@@ -126,7 +127,7 @@ public class BatchDecoder {
                     sampled(BatchBindings.llama_get_sampled_logits_ith, BatchBindings.llama_get_sampled_logits_count_ith, i).toArray(ValueLayout.JAVA_FLOAT),
                     sampled(BatchBindings.llama_get_sampled_probs_ith, BatchBindings.llama_get_sampled_probs_count_ith, i).toArray(ValueLayout.JAVA_FLOAT));
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get the sampling result", t);
+            throw NativeCalls.failure("Failed to get the sampling result", t);
         }
     }
     
@@ -143,7 +144,7 @@ public class BatchDecoder {
         try {
             return (MemorySegment) LlamaBindings.llama_get_embeddings.invoke(ctx);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get embeddings", t);
+            throw NativeCalls.failure("Failed to get embeddings", t);
         }
     }
     
@@ -156,7 +157,7 @@ public class BatchDecoder {
             try {
             return (MemorySegment) LlamaBindings.llama_get_embeddings_ith.invoke(ctx, index);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get embeddings", t);
+            throw NativeCalls.failure("Failed to get embeddings", t);
         }
     }
     
@@ -167,7 +168,7 @@ public class BatchDecoder {
           try {
             return (MemorySegment) LlamaBindings.llama_get_embeddings_seq.invoke(ctx, seqId);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get embeddings for sequence", t);
+            throw NativeCalls.failure("Failed to get embeddings for sequence", t);
         }
     }
     

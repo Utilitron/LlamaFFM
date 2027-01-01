@@ -7,6 +7,7 @@ import ffm.llama.jinja.Template;
 import ffm.llama.model.LlamaModel;
 import ffm.llama.model.SpecialTokens;
 import ffm.llama.sampling.LlamaSampler;
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.Utf8StreamDecoder;
 
 import java.lang.foreign.Arena;
@@ -92,10 +93,8 @@ public final class LiveTranscriber implements AutoCloseable {
                 bias.put(out.get(ValueLayout.JAVA_INT, i * 8L), out.get(ValueLayout.JAVA_FLOAT, i * 8L + 4));
             }
             return bias;
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("LiveTranscriber.logitBias failed", t, IllegalStateException::new);
         }
     }
     
