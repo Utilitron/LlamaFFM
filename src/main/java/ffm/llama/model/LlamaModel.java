@@ -176,7 +176,7 @@ public class LlamaModel implements AutoCloseable {
                 throw newWeightsError;
             }
             if (rawPtr.equals(MemorySegment.NULL)) {
-                throw new RuntimeException("Failed to load model: " + path + ". LlamaBindings.enableLogging() shows the reason");
+                throw new RuntimeException(loadFailure(path));
             }
             
             this.modelPtr = NativeMemoryUtils.asOpaqueHandle(rawPtr);
@@ -993,6 +993,16 @@ public class LlamaModel implements AutoCloseable {
         } catch (Throwable t) {
             throw NativeCalls.failure("Failed to save model", t);
         }
+    }
+    
+    /** Why llama.cpp may have refused a model file, for the error */
+    private static String loadFailure(String path) {
+        String message = "Failed to load model: " + path + ".";
+        String architecture = AdapterBindings.metadataString(path, "general.architecture");
+        if (architecture != null) {
+            message += " Its architecture is " + architecture + ", which the loaded llama.cpp may not know if it is older than the model.";
+        }
+        return message + " LlamaBindings.enableLogging() shows the reason";
     }
     
     /** Change a number in the metadata of a file, which keeps its size */

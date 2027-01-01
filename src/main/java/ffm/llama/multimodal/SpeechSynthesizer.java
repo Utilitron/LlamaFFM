@@ -69,7 +69,8 @@ public final class SpeechSynthesizer implements AutoCloseable {
     
     /**
      * @param sampling how the text model picks its codes, which some pipelines take in place of its hidden state
-     * @throws UnsupportedOperationException if the projector cannot speak, or libmtmd is older than b13741
+     * @throws UnsupportedOperationException if the projector cannot speak, or the loaded libmtmd is older than b13576,
+     *                                       whose speech structs LlamaFFM does not know
      * @throws IllegalStateException if the context cannot run the model's pipeline, for example because it is too small
      */
     public SpeechSynthesizer(MultimodalProjector projector, LlamaContext context, LlamaSampler.SamplerConfig sampling) {
@@ -89,7 +90,12 @@ public final class SpeechSynthesizer implements AutoCloseable {
         }
     }
     
-    /** What a projector can speak */
+    /**
+     * What a projector can speak
+     *
+     * @throws UnsupportedOperationException if the loaded libmtmd is older than b13576, whose speech structs LlamaFFM
+     *                                       does not know
+     */
     public static Info info(MultimodalProjector projector) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = (MemorySegment) MtmdBindings.mtmd_gen_audio_get_info.invokeExact((SegmentAllocator) arena, projector.ptr());

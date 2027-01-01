@@ -81,6 +81,51 @@ public final class MtmdBindings {
             ADDRESS.withName("progress_callback_user_data")
     ).withName("mtmd_context_params");
     
+    /*
+     * The structs that LlamaFFM fills in change between builds, and libmtmd has no llama.h-like check. So the size
+     * that each struct's default function writes in the loaded build is compared with the layout that LlamaFFM knows.
+     * A feature whose struct differs is switched off, with an error that says so, instead of writing the wrong memory.
+     */
+    private static final long PROBE_SIZE = 1024;
+    private static final byte SENTINEL = (byte) 0xA5;
+    
+    /** How many bytes the struct's default function writes in the loaded build, or -1 if it does not have it */
+    static long writtenSize(String defaultFunction) {
+        MemorySegment address = LOOKUP == null ? null : LOOKUP.find(defaultFunction).orElse(null);
+        if (address == null) return -1;
+        // Any struct above 16 bytes is written to memory that the caller provides, whatever its fields are
+        StructLayout anySize = MemoryLayout.structLayout(MemoryLayout.sequenceLayout(PROBE_SIZE / 8, JAVA_LONG));
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment probe = arena.allocate(anySize);
+            probe.fill(SENTINEL);
+            MemorySegment ignored = (MemorySegment) LINKER.downcallHandle(address, FunctionDescriptor.of(anySize))
+                    .invoke((SegmentAllocator) (size, alignment) -> probe);
+            long written = PROBE_SIZE;
+            while (written > 0 && probe.get(JAVA_BYTE, written - 1) == SENTINEL) written--;
+            return written;
+        } catch (Throwable t) {
+            throw new IllegalStateException("Failed to call " + defaultFunction, t);
+        }
+    }
+    
+    /** Whether a struct of this layout, with trailing padding or a last field of one byte, writes this many bytes */
+    static boolean fits(long written, StructLayout layout) {
+        return written > layout.byteSize() - 8 && written <= layout.byteSize();
+    }
+    
+    /** Why LlamaFFM cannot use a feature of the loaded libmtmd, whose struct differs from the known layout; or null */
+    static String structProblem(String defaultFunction, StructLayout layout, String feature) {
+        if (PROBLEM != null) return PROBLEM;
+        long written = writtenSize(defaultFunction);
+        if (written < 0 || fits(written, layout)) return null;
+        return "The loaded libmtmd has a different struct " + layout.name().orElse("of " + defaultFunction) + " than LlamaFFM knows (" + written
+                + " bytes written, " + layout.byteSize() + " expected), so LlamaFFM cannot use " + feature
+                + " with it. This build needs a newer version of LlamaFFM";
+    }
+    
+    /** Why libmtmd cannot be used at all, or null */
+    private static final String CORE_PROBLEM = structProblem("mtmd_context_params_default", CONTEXT_PARAMS, "images, audio or video");
+    
     public static final VarHandle USE_GPU = field("use_gpu");
     public static final VarHandle DEVICE = field("device");
     public static final VarHandle PRINT_TIMINGS = field("print_timings");
@@ -108,6 +153,28 @@ public final class MtmdBindings {
     public static final long VIDEO_TIMESTAMP_INTERVAL_MS = 16;
     public static final long VIDEO_NO_SOUNDTRACK = 24;
     public static final long VIDEO_DECODER = 32;
+    
+    /** mtmd_helper_video_init_params from b13576 on, when it got decoder and no_pixel_aspect */
+    static final StructLayout VIDEO_PARAMS = MemoryLayout.structLayout(
+            JAVA_FLOAT.withName("fps_target"), MemoryLayout.paddingLayout(4), ADDRESS.withName("ffmpeg_bin_dir"),
+            JAVA_LONG.withName("timestamp_interval_ms"), JAVA_BOOLEAN.withName("no_soundtrack"), MemoryLayout.paddingLayout(7),
+            ADDRESS.withName("decoder"), JAVA_BOOLEAN.withName("no_pixel_aspect"), MemoryLayout.paddingLayout(7))
+            .withName("mtmd_helper_video_init_params");
+    
+    /** mtmd_helper_video_init_params before b13576, which ends after no_soundtrack */
+    static final StructLayout VIDEO_PARAMS_WITHOUT_DECODER = MemoryLayout.structLayout(
+            JAVA_FLOAT.withName("fps_target"), MemoryLayout.paddingLayout(4), ADDRESS.withName("ffmpeg_bin_dir"),
+            JAVA_LONG.withName("timestamp_interval_ms"), JAVA_BOOLEAN.withName("no_soundtrack"), MemoryLayout.paddingLayout(7))
+            .withName("mtmd_helper_video_init_params");
+    
+    private static final long VIDEO_PARAMS_SIZE = writtenSize("mtmd_helper_video_init_params_default");
+    
+    /** Whether the loaded libmtmd takes a VideoDecoder of the application's own, which came with b13576 */
+    public static final boolean VIDEO_HAS_DECODER = fits(VIDEO_PARAMS_SIZE, VIDEO_PARAMS);
+    
+    /** Why LlamaFFM cannot set the video options of the loaded libmtmd, or null */
+    public static final String VIDEO_PROBLEM = VIDEO_HAS_DECODER || VIDEO_PARAMS_SIZE < 0 || fits(VIDEO_PARAMS_SIZE, VIDEO_PARAMS_WITHOUT_DECODER)
+            ? null : structProblem("mtmd_helper_video_init_params_default", VIDEO_PARAMS, "video options");
     
     /** mtmd_helper_video_decoder: the functions of a video decoder that the application provides */
     public static final StructLayout VIDEO_DECODER_STRUCT = MemoryLayout.structLayout(
@@ -228,28 +295,30 @@ public final class MtmdBindings {
             .withName("llama_logit_bias");
     
     // Live audio input, from b13741
-    public static final MethodHandle mtmd_support_audio_stream = bind("mtmd_support_audio_stream", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+    /** Why LlamaFFM cannot use live audio with the loaded libmtmd, whose struct differs, or null */
+    public static final String LIVE_AUDIO_PROBLEM = structProblem("mtmd_audio_stream_params_default", AUDIO_STREAM_PARAMS, "live audio");
+    public static final MethodHandle mtmd_support_audio_stream = bind("mtmd_support_audio_stream", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS), LIVE_AUDIO_PROBLEM);
     public static final MethodHandle mtmd_audio_stream_params_default = bind("mtmd_audio_stream_params_default",
-            FunctionDescriptor.of(AUDIO_STREAM_PARAMS));
+            FunctionDescriptor.of(AUDIO_STREAM_PARAMS), LIVE_AUDIO_PROBLEM);
     public static final MethodHandle mtmd_audio_stream_init = bind("mtmd_audio_stream_init",
-            FunctionDescriptor.of(ADDRESS, ADDRESS, AUDIO_STREAM_PARAMS));
-    public static final MethodHandle mtmd_audio_stream_free = bind("mtmd_audio_stream_free", FunctionDescriptor.ofVoid(ADDRESS));
+            FunctionDescriptor.of(ADDRESS, ADDRESS, AUDIO_STREAM_PARAMS), LIVE_AUDIO_PROBLEM);
+    public static final MethodHandle mtmd_audio_stream_free = bind("mtmd_audio_stream_free", FunctionDescriptor.ofVoid(ADDRESS), LIVE_AUDIO_PROBLEM);
     public static final MethodHandle mtmd_audio_stream_push = bind("mtmd_audio_stream_push",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG), LIVE_AUDIO_PROBLEM);
     public static final MethodHandle mtmd_audio_stream_flush = bind("mtmd_audio_stream_flush",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BOOLEAN));
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BOOLEAN), LIVE_AUDIO_PROBLEM);
     public static final MethodHandle mtmd_audio_stream_step = bind("mtmd_audio_stream_step",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), LIVE_AUDIO_PROBLEM);
     public static final MethodHandle mtmd_audio_stream_get_output_embd = bind("mtmd_audio_stream_get_output_embd",
-            FunctionDescriptor.of(ADDRESS, ADDRESS));
+            FunctionDescriptor.of(ADDRESS, ADDRESS), LIVE_AUDIO_PROBLEM);
     public static final MethodHandle mtmd_audio_stream_is_seq_start = bind("mtmd_audio_stream_is_seq_start",
-            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS), LIVE_AUDIO_PROBLEM);
     public static final MethodHandle mtmd_audio_stream_get_n_rows = bind("mtmd_audio_stream_get_n_rows",
-            FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+            FunctionDescriptor.of(JAVA_LONG, ADDRESS), LIVE_AUDIO_PROBLEM);
     public static final MethodHandle mtmd_audio_stream_get_n_rows_flushed = bind("mtmd_audio_stream_get_n_rows_flushed",
-            FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+            FunctionDescriptor.of(JAVA_LONG, ADDRESS), LIVE_AUDIO_PROBLEM);
     public static final MethodHandle mtmd_helper_audio_stream_get_logit_bias = bind("mtmd_helper_audio_stream_get_logit_bias",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT));
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT), LIVE_AUDIO_PROBLEM);
     public static final MethodHandle mtmd_helper_resampler_init = bind("mtmd_helper_resampler_init",
             FunctionDescriptor.of(ADDRESS, JAVA_INT, JAVA_INT));
     public static final MethodHandle mtmd_helper_resampler_free = bind("mtmd_helper_resampler_free", FunctionDescriptor.ofVoid(ADDRESS));
@@ -258,12 +327,17 @@ public final class MtmdBindings {
     
     /** @return whether libmtmd could be loaded */
     public static boolean isAvailable() {
-        return PROBLEM == null;
+        return CORE_PROBLEM == null;
+    }
+    
+    /** Whether the loaded libmtmd has a function, which tells what its build can do */
+    public static boolean has(String function) {
+        return LOOKUP != null && LOOKUP.find(function).isPresent();
     }
     
     /** @throws UnsupportedOperationException if libmtmd could not be loaded, with the reason */
     public static void require() {
-        if (PROBLEM != null) throw new UnsupportedOperationException(PROBLEM);
+        if (CORE_PROBLEM != null) throw new UnsupportedOperationException(CORE_PROBLEM);
     }
     
     private static SymbolLookup open() {
@@ -295,9 +369,17 @@ public final class MtmdBindings {
     }
     
     private static MethodHandle bind(String function, FunctionDescriptor descriptor) {
-        MemorySegment address = LOOKUP == null ? null : LOOKUP.find(function).orElse(null);
+        return bind(function, descriptor, null);
+    }
+    
+    /**
+     * @param featureProblem why the feature of the function cannot be used with the loaded build, or null. Calling the
+     *                       handle then throws an UnsupportedOperationException that says so
+     */
+    private static MethodHandle bind(String function, FunctionDescriptor descriptor, String featureProblem) {
+        MemorySegment address = LOOKUP == null || CORE_PROBLEM != null || featureProblem != null ? null : LOOKUP.find(function).orElse(null);
         if (address != null) return LINKER.downcallHandle(address, descriptor);
-        String problem = PROBLEM != null ? PROBLEM : "The loaded libmtmd has no " + function;
+        String problem = CORE_PROBLEM != null ? CORE_PROBLEM : featureProblem != null ? featureProblem : "The loaded libmtmd has no " + function;
         // Same type as the real handle, so callers need no special case
         var type = LINKER.downcallHandle(descriptor).type().dropParameterTypes(0, 1);
         return MethodHandles.foldArguments(MethodHandles.empty(type),
@@ -325,6 +407,12 @@ public final class MtmdBindings {
             JAVA_FLOAT.withName("speed"), JAVA_FLOAT.withName("loudness"), JAVA_FLOAT.withName("cfg_scale"), JAVA_INT.withName("flow_steps"),
             JAVA_INT.withName("out_type"), MemoryLayout.paddingLayout(4)).withName("mtmd_helper_gen_audio_inp");
     
+    /** Why LlamaFFM cannot use speech output with the loaded libmtmd, whose struct differs, or null */
+    public static final String SPEECH_PROBLEM = writtenSize("mtmd_helper_gen_audio_inp_default") < 0 && LOOKUP != null && CORE_PROBLEM == null
+            // Its mtmd_gen_audio_info is smaller too, and comes back in registers, so even reading it would crash
+            ? "The loaded libmtmd is too old for the speech output of LlamaFFM: it has no mtmd_helper_gen_audio_inp_default"
+            : structProblem("mtmd_helper_gen_audio_inp_default", GEN_AUDIO_INPUT, "speech output");
+    
     public static final VarHandle GEN_STREAM = genField("stream");
     public static final VarHandle GEN_SEQ_ID = genField("seq_id");
     public static final VarHandle GEN_PROMPT = genField("prompt");
@@ -346,22 +434,22 @@ public final class MtmdBindings {
         return GEN_AUDIO_INPUT.varHandle(groupElement(name));
     }
     
-    public static final MethodHandle mtmd_gen_audio_get_info = bind("mtmd_gen_audio_get_info", FunctionDescriptor.of(GEN_AUDIO_INFO, ADDRESS));
-    public static final MethodHandle mtmd_gen_audio_voice_name = bind("mtmd_gen_audio_voice_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
-    public static final MethodHandle mtmd_gen_audio_get_voice = bind("mtmd_gen_audio_get_voice", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
-    public static final MethodHandle mtmd_gen_audio_g2p = bind("mtmd_gen_audio_g2p", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG));
-    public static final MethodHandle mtmd_helper_gen_audio_inp_default = bind("mtmd_helper_gen_audio_inp_default", FunctionDescriptor.of(GEN_AUDIO_INPUT));
-    public static final MethodHandle mtmd_helper_gen_audio_init = bind("mtmd_helper_gen_audio_init", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
-    public static final MethodHandle mtmd_helper_gen_audio_free = bind("mtmd_helper_gen_audio_free", FunctionDescriptor.ofVoid(ADDRESS));
-    public static final MethodHandle mtmd_helper_gen_audio_reset = bind("mtmd_helper_gen_audio_reset", FunctionDescriptor.ofVoid(ADDRESS));
-    public static final MethodHandle mtmd_helper_gen_audio_max_frames = bind("mtmd_helper_gen_audio_max_frames", FunctionDescriptor.of(JAVA_INT, ADDRESS));
-    public static final MethodHandle mtmd_helper_gen_audio_set_input = bind("mtmd_helper_gen_audio_set_input", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
-    public static final MethodHandle mtmd_helper_gen_audio_step_prompt = bind("mtmd_helper_gen_audio_step_prompt", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+    public static final MethodHandle mtmd_gen_audio_get_info = bind("mtmd_gen_audio_get_info", FunctionDescriptor.of(GEN_AUDIO_INFO, ADDRESS), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_gen_audio_voice_name = bind("mtmd_gen_audio_voice_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_gen_audio_get_voice = bind("mtmd_gen_audio_get_voice", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_gen_audio_g2p = bind("mtmd_gen_audio_g2p", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_helper_gen_audio_inp_default = bind("mtmd_helper_gen_audio_inp_default", FunctionDescriptor.of(GEN_AUDIO_INPUT), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_helper_gen_audio_init = bind("mtmd_helper_gen_audio_init", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_helper_gen_audio_free = bind("mtmd_helper_gen_audio_free", FunctionDescriptor.ofVoid(ADDRESS), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_helper_gen_audio_reset = bind("mtmd_helper_gen_audio_reset", FunctionDescriptor.ofVoid(ADDRESS), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_helper_gen_audio_max_frames = bind("mtmd_helper_gen_audio_max_frames", FunctionDescriptor.of(JAVA_INT, ADDRESS), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_helper_gen_audio_set_input = bind("mtmd_helper_gen_audio_set_input", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_helper_gen_audio_step_prompt = bind("mtmd_helper_gen_audio_step_prompt", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), SPEECH_PROBLEM);
     public static final MethodHandle mtmd_helper_gen_audio_step_gen = bind("mtmd_helper_gen_audio_step_gen",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    public static final MethodHandle mtmd_helper_gen_audio_next_is_text = bind("mtmd_helper_gen_audio_next_is_text", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
-    public static final MethodHandle mtmd_helper_gen_audio_get_logit_bias = bind("mtmd_helper_gen_audio_get_logit_bias", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_helper_gen_audio_next_is_text = bind("mtmd_helper_gen_audio_next_is_text", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_helper_gen_audio_get_logit_bias = bind("mtmd_helper_gen_audio_get_logit_bias", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS), SPEECH_PROBLEM);
     public static final MethodHandle mtmd_helper_gen_audio_get_output = bind("mtmd_helper_gen_audio_get_output",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
-    public static final MethodHandle mtmd_helper_gen_audio_flush = bind("mtmd_helper_gen_audio_flush", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS), SPEECH_PROBLEM);
+    public static final MethodHandle mtmd_helper_gen_audio_flush = bind("mtmd_helper_gen_audio_flush", FunctionDescriptor.of(JAVA_INT, ADDRESS), SPEECH_PROBLEM);
 }

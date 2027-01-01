@@ -33,6 +33,8 @@ public final class AdapterBindings {
     private static final MethodHandle gguf_init_from_file = BackendBindings.ggml("gguf_init_from_file",
             FunctionDescriptor.of(ADDRESS, ADDRESS, GGUF_INIT_PARAMS_LAYOUT));
     public static final MethodHandle gguf_free = BackendBindings.ggml("gguf_free", FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle gguf_find_key = BackendBindings.ggml("gguf_find_key", FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS));
+    public static final MethodHandle gguf_get_val_str = BackendBindings.ggml("gguf_get_val_str", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
     public static final MethodHandle gguf_get_data_offset = BackendBindings.ggml("gguf_get_data_offset", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
     public static final MethodHandle gguf_get_n_tensors = BackendBindings.ggml("gguf_get_n_tensors", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
     public static final MethodHandle gguf_get_tensor_name = BackendBindings.ggml("gguf_get_tensor_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
@@ -48,6 +50,24 @@ public final class AdapterBindings {
             MemorySegment params = arena.allocate(GGUF_INIT_PARAMS_LAYOUT);
             params.set(JAVA_BOOLEAN, 0, true);
             return (MemorySegment) gguf_init_from_file.invoke(arena.allocateFrom(path), params);
+        }
+    }
+    
+    /** A string in a file's metadata, such as general.architecture, or null if the file has none or cannot be read */
+    public static String metadataString(String path, String key) {
+        try {
+            MemorySegment gguf = openGguf(path);
+            if (gguf.address() == 0) return null;
+            try (Arena arena = Arena.ofConfined()) {
+                long id = (long) gguf_find_key.invoke(gguf, arena.allocateFrom(key));
+                // GGUF_TYPE_STRING
+                if (id < 0 || (int) TrainingBindings.gguf_get_kv_type.invoke(gguf, id) != 8) return null;
+                return ((MemorySegment) gguf_get_val_str.invoke(gguf, id)).reinterpret(Long.MAX_VALUE).getString(0);
+            } finally {
+                gguf_free.invoke(gguf);
+            }
+        } catch (Throwable t) {
+            return null;
         }
     }
 }
