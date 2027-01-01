@@ -1,0 +1,70 @@
+name: Check release setup
+
+# Checks the secrets that release.yml needs, without uploading anything to Maven Central:
+# that the signing key signs and matches the published one, and that Maven Central accepts the token.
+# Runs when this file changes, and by hand, such as after replacing a secret.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/check-release-setup.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    environment: maven-central
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: All secrets are set
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          MAVEN_GPG_KEY: ${{ secrets.MAVEN_GPG_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: |
+          missing=0
+          for name in CENTRAL_USERNAME CENTRAL_PASSWORD MAVEN_GPG_KEY MAVEN_GPG_PASSPHRASE; do
+            [ -n "${!name}" ] && echo "$name is set" || { echo "::error::$name is missing"; missing=1; }
+          done
+          exit $missing
+
+      - name: The key signs, and matches the published one
+        env:
+          MAVEN_GPG_KEY: ${{ secrets.MAVEN_GPG_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+          FINGERPRINT: 8DD38F4235C3A5B679D3D08BF37E995799DD58AC
+        run: |
+          # Signs as a release does. The enforcer would refuse the snapshot version
+          mvn -B -ntp -N verify -Prelease,central -DskipTests -Denforcer.skip=true
+          curl -sSf "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x$FINGERPRINT" | gpg --batch --import
+          signatures=$(find target -name '*.asc')
+          [ -n "$signatures" ] || { echo "::error::Nothing was signed"; exit 1; }
+          for signature in $signatures; do
+            file=${signature%.asc}
+            # Maven signs the pom under its release name, but leaves the copy out for a parent
+            [ -f "$file" ] || file=pom.xml
+            gpg --batch --status-fd 1 --verify "$signature" "$file" | grep "VALIDSIG $FINGERPRINT"
+          done
+
+      - name: Maven Central accepts the token
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+        run: |
+          # Only asks whether a version is published. A wrong token has to fail, or the answer proves nothing
+          ask() {
+            printf 'Authorization: Bearer %s' "$(printf %s "$1" | base64 -w0)" | curl -sS -o /dev/null -w '%{http_code}' -H @- \
+              "https://central.sonatype.com/api/v1/publisher/published?namespace=io.github.utilitron&name=LlamaFFM&version=1.0.0"
+          }
+          wrong=$(ask "wrong:wrong")
+          real=$(ask "$CENTRAL_USERNAME:$CENTRAL_PASSWORD")
+          echo "Wrong token: HTTP $wrong. Your token: HTTP $real."
+          [ "$real" = 200 ] && [ "$wrong" != 200 ] || { echo "::error::Maven Central did not accept the token"; exit 1; }
