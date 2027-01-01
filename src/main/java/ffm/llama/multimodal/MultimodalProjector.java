@@ -132,6 +132,20 @@ public final class MultimodalProjector implements AutoCloseable {
         }
     }
     
+    /**
+     * @return whether the projector takes audio as it arrives, through an {@link AudioStream}
+     * @throws UnsupportedOperationException if libmtmd is older than b13741
+     */
+    public boolean supportsAudioStream() {
+        try {
+            return (boolean) MtmdBindings.mtmd_support_audio_stream.invokeExact(ptr());
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+    
     /** @return the sample rate that audio must have, for example 16000, or -1 if the projector has no audio */
     public int getAudioSampleRate() {
         try {

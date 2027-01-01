@@ -181,6 +181,44 @@ public final class MtmdBindings {
     
     private MtmdBindings() {}
     
+    /** mtmd_audio_stream_params */
+    public static final StructLayout AUDIO_STREAM_PARAMS = MemoryLayout.structLayout(
+            JAVA_INT.withName("step_ms"), MemoryLayout.paddingLayout(4), ADDRESS.withName("prompt"), JAVA_LONG.withName("n_prompt"))
+            .withName("mtmd_audio_stream_params");
+    
+    /** llama_logit_bias */
+    public static final StructLayout LOGIT_BIAS = MemoryLayout.structLayout(JAVA_INT.withName("token"), JAVA_FLOAT.withName("bias"))
+            .withName("llama_logit_bias");
+    
+    // Live audio input, from b13741
+    public static final MethodHandle mtmd_support_audio_stream = bind("mtmd_support_audio_stream", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+    public static final MethodHandle mtmd_audio_stream_params_default = bind("mtmd_audio_stream_params_default",
+            FunctionDescriptor.of(AUDIO_STREAM_PARAMS));
+    public static final MethodHandle mtmd_audio_stream_init = bind("mtmd_audio_stream_init",
+            FunctionDescriptor.of(ADDRESS, ADDRESS, AUDIO_STREAM_PARAMS));
+    public static final MethodHandle mtmd_audio_stream_free = bind("mtmd_audio_stream_free", FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle mtmd_audio_stream_push = bind("mtmd_audio_stream_push",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
+    public static final MethodHandle mtmd_audio_stream_flush = bind("mtmd_audio_stream_flush",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BOOLEAN));
+    public static final MethodHandle mtmd_audio_stream_step = bind("mtmd_audio_stream_step",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+    public static final MethodHandle mtmd_audio_stream_get_output_embd = bind("mtmd_audio_stream_get_output_embd",
+            FunctionDescriptor.of(ADDRESS, ADDRESS));
+    public static final MethodHandle mtmd_audio_stream_is_seq_start = bind("mtmd_audio_stream_is_seq_start",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS));
+    public static final MethodHandle mtmd_audio_stream_get_n_rows = bind("mtmd_audio_stream_get_n_rows",
+            FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+    public static final MethodHandle mtmd_audio_stream_get_n_rows_flushed = bind("mtmd_audio_stream_get_n_rows_flushed",
+            FunctionDescriptor.of(JAVA_LONG, ADDRESS));
+    public static final MethodHandle mtmd_helper_audio_stream_get_logit_bias = bind("mtmd_helper_audio_stream_get_logit_bias",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT));
+    public static final MethodHandle mtmd_helper_resampler_init = bind("mtmd_helper_resampler_init",
+            FunctionDescriptor.of(ADDRESS, JAVA_INT, JAVA_INT));
+    public static final MethodHandle mtmd_helper_resampler_free = bind("mtmd_helper_resampler_free", FunctionDescriptor.ofVoid(ADDRESS));
+    public static final MethodHandle mtmd_helper_resampler_process = bind("mtmd_helper_resampler_process",
+            FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS));
+    
     /** @return whether libmtmd could be loaded */
     public static boolean isAvailable() {
         return PROBLEM == null;
