@@ -282,6 +282,24 @@ LlamaSampler.SamplerConfig lessRepetitive = LlamaSampler.SamplerConfig.builder()
 
 In 1.1.0, a grammar can also start partway through the output, for example at a tool call: `LlamaGrammar.startingAt(gbnf, "<tool_call>")`.
 
+### Saving and Restoring Text (1.1.0)
+
+`ContextStateIO` keeps a processed prompt, so it doesn't have to be processed again, even after a restart. The 0 is the sequence, which only changes if you use several:
+
+```java
+ContextStateIO state = context.contextStateIO();
+
+state.saveSequenceToFile("prompt.bin", 0, tokens);
+int[] saved = state.loadSequenceTokensFromFile("prompt.bin", 0);
+
+byte[] copy = state.saveSequence(0);   // or in memory
+state.loadSequence(copy, 0);
+```
+
+`saveStateToFile` and `loadStateFromFile` do the same for all sequences at once. A file only fits the same model with the same cache settings. Pass `SequenceStateOption.PARTIAL_ONLY` to copy only the sliding window or recurrent state, and `ON_DEVICE` to leave the data on the GPU.
+
+On models with a sliding window, such as Gemma 3, llama.cpp leaves out the tokens that the window has already dropped. The cache is then laid out differently, so rounding differs, and a restored text can continue with other words.
+
 ### Model Information
 
 `LlamaModel` reads what the model file says about itself:
