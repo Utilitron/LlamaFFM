@@ -114,6 +114,8 @@ export LLAMA_LIB_PATH=/path/to/llama.cpp/build/bin/libllama.so
 
 Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since b13885. LlamaFFM then reads the new structs from that build's `llama.h`, which it finds by itself in llama.cpp's source tree or installation. Elsewhere, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build.
 
+On Windows, use b13800 or newer if your CPU has AMX, such as Intel Xeon from the 4th generation (Sapphire Rapids) on. Older builds corrupt the heap and crash when they close a model whose weights were repacked for AMX, which happens for Q4_0, Q4_1, Q8_0, Q4_K, Q5_K, Q6_K and IQ4_XS weights on the CPU. With an older build, load such models with `ModelConfig` `repackWeights(false)`.
+
 If nothing fits the library, LlamaFFM refuses to start and says why. If your build lacks something, only that setting or function fails, with an `UnsupportedOperationException` that names it. `LlamaBindings.has("llama_...")` tells whether the library has a function.
 
 ### For LlamaFFM 1.0.0: Build b13741
@@ -139,6 +141,8 @@ Tell LlamaFFM where the library is in one of two ways:
 With the prebuilt libraries, also start Java in the library's directory. If you [build llama.cpp yourself](https://github.com/ggml-org/llama.cpp/blob/b13741/docs/build.md) with shared libraries, its backends are linked in by default and any working directory is fine.
 
 To use a GPU, take a build for it and set `gpuLayers(99)` in `ModelConfig`.
+
+On Windows, with a CPU that has AMX (Intel Xeon from the 4th generation on), b13741 can crash when it closes a model with Q4_0, Q4_1, Q8_0 or K-quant weights on the CPU. It is a llama.cpp bug, fixed in b13800. Load such models with `repackWeights(false)` in `ModelConfig`.
 
 ---
 
