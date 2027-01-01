@@ -594,6 +594,31 @@ public class LlamaModel implements AutoCloseable {
         }
     }
     
+    /**
+     * Get a list of strings from the model file. llama.cpp reads only the lists that its speech templates use:
+     * {@code tokenizer.tts_dicts} and {@code tokenizer.tts_dict.*}
+     *
+     * @return the strings, or null if the file has no such list or the llama.cpp build cannot read lists
+     */
+    public List<String> getMetadataList(String key) {
+        ensureNotClosed();
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment nativeKey = arena.allocateFrom(key);
+            int n = (int) LlamaBindings.llama_model_meta_arr_n.invokeExact(modelPtr, nativeKey);
+            if (n < 0) return null;
+            List<String> out = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                MemorySegment item = (MemorySegment) LlamaBindings.llama_model_meta_arr_str.invokeExact(modelPtr, nativeKey, i);
+                out.add(item.equals(MemorySegment.NULL) ? "" : item.reinterpret(Long.MAX_VALUE).getString(0));
+            }
+            return out;
+        } catch (UnsupportedOperationException e) {
+            return null;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read model metadata: " + key, t);
+        }
+    }
+    
     interface StringReader {
         /** @return length of the whole text without the terminating NUL, or negative if there is none */
         int read(MemorySegment buffer, long size) throws Throwable;
@@ -860,8 +885,8 @@ public class LlamaModel implements AutoCloseable {
                 return null;
             }
             
-            // Convert the native C-string to a Java String
-            return NativeMemoryUtils.readCString(templatePtr);
+            // The model owns the text and ends it with a NUL; a speech template can be far longer than 64 KB
+            return templatePtr.reinterpret(Long.MAX_VALUE).getString(0);
         } catch (Throwable t) {
             throw new RuntimeException("Failed to retrieve chat template", t);
         }

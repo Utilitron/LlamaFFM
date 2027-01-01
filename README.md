@@ -459,6 +459,8 @@ try (SpeechSynthesizer tts = new SpeechSynthesizer(projector, context)) {
 
 `speak(text, options, piece -> ...)` hands over the audio as it is made. `SpeechSynthesizer.info(projector)` tells whether a projector can speak, its sample rate and its voices. `SpeechOptions` sets the language, the voice or a recording of a voice to copy, the sampling of the audio, and the speed and loudness for the models that take them.
 
+Many speech models turn text into what they say with their `tts` chat template: numbers, money, times, abbreviations, and the pronunciation of each word from dictionaries stored in the model. `SpeechSynthesizer` renders that template as llama.cpp does, with its text normalization functions (`tts_norm_scan`, `tts_norm_sub`, `tts_dict` and `tts_g2p`), so `tts.prompt(text, language, voice)` gives the same prompt as llama.cpp.
+
 Models that read images with non-causal attention, such as Gemma 3, need a physical batch as large as an image's tokens. A model that places image tokens in two dimensions, such as Qwen2-VL, takes more positions than tokens, which `MediaPrompt.getPositionCount()` reports.
 
 ## Spring AI

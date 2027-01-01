@@ -1,0 +1,38 @@
+{
+ "tiny-voca": [
+  [
+   "Hello! The meeting moved to 3:30 pm. Zorbleflax said iPhone costs $5.32.",
+   "h ə l ˈoʊ ! <eos> ð ə <sp> m ˈiː ɾ ɪ ŋ <sp> m ˈuː v d <sp> t ə <sp> θ ɹ ˈiː <sp> θ ˈɜː ɾ i <sp> p ˌiː ˈɛ m . <eos> z ˈɔːɹ b əl f l ˌæ k s <sp> s ˈɛ d <sp> ˈaɪ f oʊ n <sp> k ˈɔ s t s <sp> f ˈaɪ v <sp> d ˈɑː l ɚ z <sp> æ n d <sp> θ ˈɜː ɾ i <sp> t ˈuː <sp> s ˈɛ n t s . <eos>"
+  ],
+  [
+   "Dr. Smith read 21 books in 2024, and I read it yesterday.",
+   "d ˈɑː k t ɚ <sp> s m ˈɪ θ <sp> ɹ ˈiː d <sp> t w ˈɛ n t i <sp> w ˈʌ n <sp> b ˈʊ k s <sp> ɪ n <sp> t w ˈɛ n t i <sp> t w ˈɛ n t i <sp> f ˈoːɹ , æ n d <sp> aɪ <sp> ɹ ˈɛ d <sp> ɪ t <sp> j ˈɛ s t ɚ d ˌeɪ . <eos>"
+  ],
+  [
+   "Call 555-0123 or visit example.com, it's 10% off!",
+   "k ˈɔː l <sp> f ˈaɪ v <sp> f ˈaɪ v <sp> f ˈaɪ v , ˈoʊ <sp> w ˈʌ n <sp> t ˈuː <sp> θ ɹ ˈiː <sp> ɔːɹ <sp> v ˈɪ z ɪ t <sp> ɛ ɡ z ˈæ m p əl <sp> d ˈɑː t <sp> k ˈɑː m , ɪ t s <sp> t ˈɛ n <sp> p ɚ s ˈɛ n t <sp> ˈɔ f ! <eos>"
+  ],
+  [
+   "Café naïve résumé: 1st, 22nd and 103rd.",
+   "k ə f ˈeɪ <sp> n aɪ ˈiː v <sp> ɹ ˈɛ z ə m ˌeɪ : f ˈɜː s t , t w ˈɛ n t i <sp> s ˈɛ k ə n d <sp> æ n d <sp> w ˈʌ n <sp> h ˈʌ n d ɹ ɪ d <sp> θ ˈɜː d . <eos>"
+  ]
+ ],
+ "Kokoro-82M": [
+  [
+   "Hello! The meeting moved to 3:30 pm. Zorbleflax said iPhone costs $5.32.",
+   "həlˈO! ðə mˈiTɪŋ mˈuvd tə θɹˈi:θˈɜɹTi pˌiˈɛm. zˈɔɹbəlflˌæks sˈɛd ˈIfˈOn kˈɔsts fˈIv dˈɑləɹz ænd θˈɜɹTi tˈu sˈɛnts."
+  ],
+  [
+   "Dr. Smith read 21 books in 2024, and I read it yesterday.",
+   "dˈɑktəɹ smˈɪθ ɹˈɛd twˈɛnti wˈʌn bˈʊks ɪn twˈɛnti twˈɛnti fˈɔɹ, ænd ˌI ɹˈɛd ɪt jˈɛstəɹdˌA."
+  ],
+  [
+   "Call 555-0123 or visit example.com, it's 10% off!",
+   "kˈɔl fˈIv hˈʌndɹəd fˈɪfti fˈIvwˈʌn twˈɛnti θɹˈi ɔɹ vˈɪzət ɪɡzˈæmpəl.kˈɑm, ɪts tˈɛn pəɹsˈɛnt ˈɔf!"
+  ],
+  [
+   "Café naïve résumé: 1st, 22nd and 103rd.",
+   "kæfˈA nɑˈiv ɹəzˈum: fˈɜɹst, twˈɛnti sˈɛkənd ænd wˈʌn hˈʌndɹəd θˈɜɹd."
+  ]
+ ]
+}
