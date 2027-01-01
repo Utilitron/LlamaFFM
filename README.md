@@ -102,9 +102,9 @@ mvn clean install
 
 ## Getting llama.cpp
 
-Bring your own llama.cpp build. **LlamaFFM 1.1.0, now on `main`, works with any build from b10398 (August 2026) on**, see [Using Your Own Build](#using-your-own-build-110). The released 1.0.0 is stricter: it works with build b13741 only, and refuses others at startup.
+Point LlamaFFM to your llama.cpp library. **LlamaFFM 1.1.0, now on `main`, works with any build from b10398 (August 2026) on**, see [Pointing to llama.cpp](#pointing-to-llamacpp-110). The released 1.0.0 is stricter: it works with build b13741 only, and refuses others at startup.
 
-### Using Your Own Build (1.1.0)
+### Pointing to llama.cpp (1.1.0)
 
 Set `LLAMA_LIB_PATH` to the llama library of any build from **b10398** (August 2026) on, whether you compiled it or downloaded it:
 
