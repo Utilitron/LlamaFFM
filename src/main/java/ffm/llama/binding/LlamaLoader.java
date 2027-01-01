@@ -21,7 +21,7 @@ import java.util.Optional;
  * JVM‑crashing {@link UnsatisfiedLinkError} (the error will still be
  * thrown, but only inside {@code load()} itself and after the class
  * has been fully initialised).
- * <p>LlamaFFM does not come with llama.cpp. It uses your own build, from
+ * <p>LlamaFFM does not come with llama.cpp. It loads the one you point it to, from
  * the first of these:
  * <ol>
  *   <li>The file that the environment variable <code>LLAMA_LIB_PATH</code>
