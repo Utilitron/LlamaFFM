@@ -6,7 +6,7 @@
 [![Java 22+](https://img.shields.io/badge/Java-22%2B-blue)](https://openjdk.org/jeps/454)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-LlamaFFM calls the [llama.cpp](https://github.com/ggml-org/llama.cpp) library directly, inside your JVM, through Java's Foreign Function & Memory API (Project Panama). The jar brings llama.cpp with it, so one dependency is all you need.
+LlamaFFM calls the [llama.cpp](https://github.com/ggml-org/llama.cpp) library directly, inside your JVM, through Java's Foreign Function & Memory API (Project Panama). You bring your own llama.cpp build, and LlamaFFM adapts to it. The jar is pure Java with no dependencies.
 
 ```java
 try (var llm = new LlmService()) {
@@ -20,6 +20,7 @@ try (var llm = new LlmService()) {
 
 *The [quick start](#quick-start) at real speed, on 4 CPU cores without a GPU.*
 
+- **Your own llama.cpp:** CPU, CUDA, ROCm, Vulkan or Metal, a release or your own fork
 - **Chat** with streaming, using the chat template inside the model file
 - **Embeddings** for search and RAG
 - **JSON schemas and grammars** that force the output into a format
@@ -33,16 +34,27 @@ try (var llm = new LlmService()) {
 
 ## Quick Start
 
-You need JDK 22 or later. The jar includes llama.cpp for [these platforms](#supported-platforms).
+You need JDK 22 or later, and Git, CMake and a C++ compiler to build llama.cpp. These commands are for Linux.
 
-**1. Download LlamaFFM and a small model** (about 1.2 GB together):
+**1. Build llama.cpp**, or skip this step if you already have [a build that fits](#your-llamacpp-build):
+
+```bash
+git clone --depth 1 -b b13741 https://github.com/ggml-org/llama.cpp
+cmake -S llama.cpp -B llama.cpp/build
+cmake --build llama.cpp/build --config Release --target llama -j
+export LLAMA_LIB_PATH="$PWD/llama.cpp/build/bin/libllama.so"
+```
+
+This builds for the CPU. For a GPU, add its option to the second command, such as `-DGGML_CUDA=ON` or `-DGGML_VULKAN=ON`. See [llama.cpp's build guide](https://github.com/ggml-org/llama.cpp/blob/b13741/docs/build.md).
+
+**2. Download LlamaFFM and a small model** (about 1.1 GB):
 
 ```bash
 curl -LO https://repo1.maven.org/maven2/io/github/utilitron/LlamaFFM/1.1.0/LlamaFFM-1.1.0.jar
 curl -LO https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
 ```
 
-**2. Save this as `Chat.java`** in the same directory:
+**3. Save this as `Chat.java`** in the same directory:
 
 ```java
 import ffm.llama.message.ChatMessage;
@@ -66,7 +78,7 @@ public class Chat {
 }
 ```
 
-**3. Run it.** There is nothing to compile:
+**4. Run it:**
 
 ```bash
 java --enable-native-access=ALL-UNNAMED -cp LlamaFFM-1.1.0.jar Chat.java
@@ -74,7 +86,7 @@ java --enable-native-access=ALL-UNNAMED -cp LlamaFFM-1.1.0.jar Chat.java
 
 ## Add It to Your Project
 
-LlamaFFM is on Maven Central:
+LlamaFFM is on Maven Central. It does not include llama.cpp, so [bring your own build](#your-llamacpp-build).
 
 ```xml
 <dependency>
@@ -86,46 +98,29 @@ LlamaFFM is on Maven Central:
 
 Start your application with `--enable-native-access=ALL-UNNAMED` to avoid Java's warning about native code.
 
-To build the `main` branch yourself, with the llama.cpp libraries in the jar:
+To build the `main` branch yourself:
 
 ```bash
 git clone https://github.com/Utilitron/LlamaFFM.git
 cd LlamaFFM
-python3 native/fetch.py
 mvn clean install
 ```
 
-## Supported Platforms
+## Your llama.cpp Build
 
-The jar includes llama.cpp's own libraries, from build b13741:
+LlamaFFM works with any llama.cpp build from **b10398** (August 2026) on, whether you compiled it or downloaded it. It must be a shared library. Tell LlamaFFM where it is in one of two ways:
 
-| Platform | Included | Tested |
-|----------|----------|--------|
-| Linux x64 | CPU, Vulkan | CPU |
-| Linux arm64 | CPU, Vulkan | CPU |
-| Windows x64 | CPU, Vulkan | CPU |
-| Windows arm64 | CPU | CPU |
-| macOS, Apple silicon | CPU, Metal | CPU |
+- Set `LLAMA_LIB_PATH` to the path of `libllama.so` (Linux), `libllama.dylib` (macOS) or `llama.dll` (Windows).
+- Put its directory on Java's library path, `java.library.path`.
 
-- Linux needs `libgomp1`, and glibc 2.34 or later on x64 or 2.38 or later on arm64.
-- Intel Macs need [your own build](#using-your-own-build) of llama.cpp.
-- To use the GPU, set `gpuLayers(99)` in `ModelConfig`. If you try one, please [open an issue](https://github.com/Utilitron/LlamaFFM/issues) and say how it went.
-- The libraries are unpacked into your user cache directory. `-Dllamaffm.native.dir=/some/path` changes that.
-
-### Using Your Own Build
-
-For CUDA, ROCm or a newer llama.cpp, set `LLAMA_LIB_PATH` to the llama library of any build from **b10398** (August 2026) on, whether you compiled it or downloaded it. It replaces the included one:
-
-```bash
-export LLAMA_LIB_PATH=/path/to/llama.cpp/build/bin/libllama.so
-```
+To use a GPU, build llama.cpp for it and set `gpuLayers(99)` in `ModelConfig`.
 
 llama.cpp changes its parameter structs between builds, so LlamaFFM finds out which ones your library has:
 
 - It knows the structs of the builds from b10398 to b13876.
 - For any other build, such as a newer one or your own fork, it reads them from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, set `LLAMA_HEADER_PATH` to a copy of `include/llama.h` from the same build.
 
-Own builds were tested on the CPU, with 12 releases on Linux and one on Windows. GPU builds and macOS are not tested yet.
+LlamaFFM is tested on the CPU on Linux, Windows (both x64 and arm64) and macOS (arm64), and with 12 llama.cpp releases on Linux. GPU builds are not tested yet. If you try one, please [open an issue](https://github.com/Utilitron/LlamaFFM/issues) and say how it went.
 
 If nothing fits the library, LlamaFFM refuses to start and says why. If your build lacks something, only that setting or function fails, with an `UnsupportedOperationException` that names it. `LlamaBindings.has("llama_...")` tells whether the library has a function.
 
@@ -396,7 +391,7 @@ try (LlamaModel small = new LlamaModel("qwen2.5-0.5b-instruct-q4_k_m.gguf", conf
 
 The 4096 is the draft model's context size. Another constructor takes a whole `ModelConfig` and how sure the draft model must be to keep guessing, 0.75 by default. Recurrent and hybrid models such as Mamba, encoder models, and sampling on the GPU can't be used with a drafter. On a CPU a draft model usually costs as much as it saves unless it is much smaller than the main model.
 
-### Chat Templates (1.1.0)
+### Chat Templates
 
 `ChatTemplate` renders a model's own Jinja chat template the way llama.cpp does, with a Java port of llama.cpp's template engine. It reads messages, tools, earlier tool calls and reasoning, and no extra library is needed.
 
@@ -418,9 +413,9 @@ LlamaFFM does not yet read tool calls and reasoning back out of the model's answ
 
 ---
 
-### Images and Audio (1.1.0)
+### Images and Audio
 
-Models that see or hear come with a second file, the projector, usually named `mmproj-*.gguf`. It needs llama.cpp's `libmtmd`, which the LlamaFFM jar includes. With your own build, it is found next to the llama library, or set `LLAMA_MTMD_PATH`. Builds from b10660 on work.
+Models that see or hear come with a second file, the projector, usually named `mmproj-*.gguf`. It needs llama.cpp's `libmtmd`, from b10660 or newer. Build it with `--target mtmd`. LlamaFFM finds it next to the llama library, or set `LLAMA_MTMD_PATH`.
 
 ```java
 try (MultimodalProjector projector = new MultimodalProjector(model, "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf");
@@ -456,10 +451,10 @@ String answer = ChatClient.create(chatModel).prompt("Why is the sky blue?").call
 
 `mvn test` runs the unit tests, which need neither llama.cpp nor a model.
 
-The integration tests need the llama.cpp libraries and a GGUF model. Put the model in `src/test/resources`, then set `LLAMA_TEST_MODEL_RESOURCE` to its file name:
+The integration tests need your llama.cpp library and a GGUF model. Put the model in `src/test/resources`, then set `LLAMA_TEST_MODEL_RESOURCE` to its file name:
 
 ```bash
-python3 native/fetch.py
+export LLAMA_LIB_PATH=/path/to/libllama.so
 export LLAMA_TEST_MODEL_RESOURCE=model.gguf
 mvn verify -Pintegration-tests
 ```
