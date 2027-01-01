@@ -1,15 +1,8 @@
 package ffm.llama.model;
 
-import ffm.llama.binding.AdapterBindings;
-import ffm.llama.utils.NativeMemoryUtils;
+import ffm.llama.utils.GgufTensors;
 
-import java.io.EOFException;
 import java.io.IOException;
-import java.lang.foreign.MemorySegment;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.channels.FileChannel;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -20,8 +13,6 @@ import java.util.Map;
  * its layers. {@code llama-cvector-generator} of llama.cpp makes them.
  */
 public final class ControlVector {
-    
-    private static final int GGML_TYPE_F32 = 0;
     
     private final int embeddingSize;
     // For each layer in order, starting with layer 1. Layer 0 cannot be steered
@@ -53,43 +44,14 @@ public final class ControlVector {
      * Load a control vector from a GGUF file.
      */
     public static ControlVector load(Path path) throws IOException {
-        if (!Files.isRegularFile(path)) throw new IOException("No such file: " + path);
-        MemorySegment gguf = null;
-        try (FileChannel file = FileChannel.open(path)) {
-            gguf = AdapterBindings.openGguf(path.toString());
-            if (gguf.address() == 0) throw new IOException("Not a GGUF file: " + path);
-            
-            long start = (long) AdapterBindings.gguf_get_data_offset.invoke(gguf);
-            long count = (long) AdapterBindings.gguf_get_n_tensors.invoke(gguf);
-            Map<Integer, float[]> directions = new HashMap<>();
-            for (long i = 0; i < count; i++) {
-                String name = NativeMemoryUtils.readCString((MemorySegment) AdapterBindings.gguf_get_tensor_name.invoke(gguf, i));
-                if (!name.matches("direction\\.\\d{1,6}") || (int) AdapterBindings.gguf_get_tensor_type.invoke(gguf, i) != GGML_TYPE_F32) {
-                    throw new IOException("Not a control vector: " + path + " has the tensor " + name);
-                }
-                long size = (long) AdapterBindings.gguf_get_tensor_size.invoke(gguf, i);
-                long offset = start + (long) AdapterBindings.gguf_get_tensor_offset.invoke(gguf, i);
-                if (offset + size > file.size()) throw new EOFException("The file is incomplete: " + path);
-                ByteBuffer buffer = ByteBuffer.allocate(Math.toIntExact(size)).order(ByteOrder.LITTLE_ENDIAN);
-                while (buffer.hasRemaining()) {
-                    if (file.read(buffer, offset + buffer.position()) < 0) throw new EOFException("The file is incomplete: " + path);
-                }
-                float[] direction = new float[buffer.capacity() / Float.BYTES];
-                buffer.flip().asFloatBuffer().get(direction);
-                directions.put(Integer.parseInt(name.substring("direction.".length())), direction);
+        Map<Integer, float[]> directions = new HashMap<>();
+        for (Map.Entry<String, float[]> tensor : GgufTensors.read(path).orElseThrow(() -> new IOException("Not a GGUF file: " + path)).entrySet()) {
+            if (!tensor.getKey().matches("direction\\.\\d{1,6}")) {
+                throw new IOException("Not a control vector: " + path + " has the tensor " + tensor.getKey());
             }
-            return of(directions);
-        } catch (IOException | RuntimeException e) {
-            throw e;
-        } catch (Throwable t) {
-            throw new RuntimeException("Failed to read control vector " + path, t);
-        } finally {
-            if (gguf != null && gguf.address() != 0) {
-                try {
-                    AdapterBindings.gguf_free.invoke(gguf);
-                } catch (Throwable ignored) { }
-            }
+            directions.put(Integer.parseInt(tensor.getKey().substring("direction.".length())), tensor.getValue());
         }
+        return of(directions);
     }
     
     /** Change the strength. A negative one steers the other way */

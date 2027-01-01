@@ -297,6 +297,24 @@ model.recommendedSampling();  // a SamplerConfig builder with the settings the m
 
 `LibraryInfo.read()` tells which llama.cpp library is loaded and what it supports.
 
+### Quantizing Models (1.1.0)
+
+Make a smaller version of a model, best from the F16 or BF16 file:
+
+```java
+ModelQuantizer.quantize(Path.of("model-f16.gguf"), Path.of("model-q4.gguf"), ModelFileType.Q4_K_M);
+
+// The smallest types need an importance matrix, which many model pages offer
+QuantizeConfig config = QuantizeConfig.builder(ModelFileType.IQ3_M)
+    .importanceMatrix(ImportanceMatrix.load(Path.of("model.imatrix")))
+    .build();
+ModelQuantizer.quantize(Path.of("model-f16.gguf"), Path.of("model-iq3.gguf"), config);
+```
+
+`targetSizeBytes` chooses the type of each tensor to reach a file size. Other settings change the metadata, choose the types of single tensors or leave out layers.
+
+`LlamaModel.save` writes a loaded model to a file. For this, load it with `repackWeights(false)`.
+
 ### Reranking and Classification (1.1.0)
 
 A reranking model sorts search results by how well they answer a question. Load it with `embeddings` and the `RANK` pooling type:
