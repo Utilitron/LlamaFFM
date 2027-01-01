@@ -36,16 +36,16 @@ try (var llm = new LlmService()) {
 
 You need JDK 22 or later, and Git, CMake and a C++ compiler to build llama.cpp. These commands are for Linux.
 
-**1. Build llama.cpp**, or skip this step if you already have [a build that fits](#your-llamacpp-build):
+**1. Build llama.cpp**, or skip this step if you already have a build. [Any from August 2026 on](#your-llamacpp-build) works:
 
 ```bash
-git clone --depth 1 -b b13741 https://github.com/ggml-org/llama.cpp
+git clone --depth 1 https://github.com/ggml-org/llama.cpp
 cmake -S llama.cpp -B llama.cpp/build
 cmake --build llama.cpp/build --config Release --target llama -j
 export LLAMA_LIB_PATH="$PWD/llama.cpp/build/bin/libllama.so"
 ```
 
-This builds for the CPU. For a GPU, add its option to the second command, such as `-DGGML_CUDA=ON` or `-DGGML_VULKAN=ON`. See [llama.cpp's build guide](https://github.com/ggml-org/llama.cpp/blob/b13741/docs/build.md).
+This builds the newest llama.cpp for the CPU. If it is too new for LlamaFFM, add `-b b13741` to the first command to get the build we test with. For a GPU, add its option to the second command, such as `-DGGML_CUDA=ON` or `-DGGML_VULKAN=ON`. See [llama.cpp's build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md).
 
 **2. Download LlamaFFM and a small model** (about 1.1 GB):
 
@@ -108,17 +108,14 @@ mvn clean install
 
 ## Your llama.cpp Build
 
-LlamaFFM works with any llama.cpp build from **b10398** (August 2026) on, whether you compiled it or downloaded it. It must be a shared library. Tell LlamaFFM where it is in one of two ways:
+Bring the llama.cpp build you want. LlamaFFM works with any from **b10398** (August 2026) on, whether you compiled it or downloaded it. Build b13741 is only the one we test every change with. Yours must be a shared library. Tell LlamaFFM where it is in one of two ways:
 
 - Set `LLAMA_LIB_PATH` to the path of `libllama.so` (Linux), `libllama.dylib` (macOS) or `llama.dll` (Windows).
 - Put its directory on Java's library path, `java.library.path`.
 
 To use a GPU, build llama.cpp for it and set `gpuLayers(99)` in `ModelConfig`.
 
-llama.cpp changes its parameter structs between builds, so LlamaFFM finds out which ones your library has:
-
-- It knows the structs of the builds from b10398 to b13876.
-- For any other build, such as a newer one or your own fork, it reads them from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, set `LLAMA_HEADER_PATH` to a copy of `include/llama.h` from the same build.
+Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since the builds that LlamaFFM knows, which go up to b13876. LlamaFFM then reads the new structs from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build. The same goes for your own fork.
 
 LlamaFFM is tested on the CPU on Linux, Windows (both x64 and arm64) and macOS (arm64), and with 12 llama.cpp releases on Linux. GPU builds are not tested yet. If you try one, please [open an issue](https://github.com/Utilitron/LlamaFFM/issues) and say how it went.
 
