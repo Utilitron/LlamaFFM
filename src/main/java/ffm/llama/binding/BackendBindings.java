@@ -2,6 +2,7 @@ package ffm.llama.binding;
 
 import ffm.llama.config.ThreadPlacement;
 import ffm.llama.enums.NumaStrategy;
+import ffm.llama.utils.NativeCalls;
 
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
@@ -87,7 +88,7 @@ public final class BackendBindings {
         try {
             llama_numa_init.invoke(strategy.getValue());
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to set up NUMA", t);
+            throw NativeCalls.failure("Failed to set up NUMA", t);
         }
     }
     
@@ -107,7 +108,7 @@ public final class BackendBindings {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to add RPC server " + endpoint, t);
+            throw NativeCalls.failure("Failed to add RPC server " + endpoint, t);
         }
     }
     
@@ -131,7 +132,7 @@ public final class BackendBindings {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to start threads", t);
+            throw NativeCalls.failure("Failed to start threads", t);
         }
     }
     
@@ -139,7 +140,7 @@ public final class BackendBindings {
         try {
             backendFunction("CPU", "ggml_threadpool_free", FunctionDescriptor.ofVoid(ADDRESS)).invoke(pool);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to stop threads", t);
+            throw NativeCalls.failure("Failed to stop threads", t);
         }
     }
 }

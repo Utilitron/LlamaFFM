@@ -237,23 +237,18 @@ final class AutoParser {
 
     // ---- string helpers, as in chat-auto-parser-helpers.cpp ----
 
-    /** C's isspace in the C locale */
-    static boolean isSpace(char c) {
-        return c == ' ' || c == '\t' || c == '\n' || c == 0x0B || c == '\f' || c == '\r';
-    }
-
     static String trim(String s) {
         int start = 0;
-        while (start < s.length() && isSpace(s.charAt(start))) start++;
+        while (start < s.length() && ChatPegBuilder.isSpace(s.charAt(start))) start++;
         if (start == s.length()) return "";
         int end = s.length() - 1;
-        while (end > start && isSpace(s.charAt(end))) end--;
+        while (end > start && ChatPegBuilder.isSpace(s.charAt(end))) end--;
         return s.substring(start, end + 1);
     }
 
     static String trimLeading(String s) {
         int start = 0;
-        while (start < s.length() && isSpace(s.charAt(start))) start++;
+        while (start < s.length() && ChatPegBuilder.isSpace(s.charAt(start))) start++;
         return s.substring(start);
     }
 

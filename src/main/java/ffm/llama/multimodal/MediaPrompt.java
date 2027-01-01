@@ -1,6 +1,7 @@
 package ffm.llama.multimodal;
 
 import ffm.llama.binding.MtmdBindings;
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.NativeMemoryUtils;
 
 import java.lang.foreign.Arena;
@@ -58,7 +59,7 @@ public final class MediaPrompt implements AutoCloseable {
             }
             return list;
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Failed to read the prompt's chunks", t, IllegalStateException::new);
         }
     }
     
@@ -67,7 +68,7 @@ public final class MediaPrompt implements AutoCloseable {
         try {
             return (int) (long) MtmdBindings.mtmd_helper_get_n_tokens.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Failed to count the prompt's tokens", t, IllegalStateException::new);
         }
     }
     
@@ -76,7 +77,7 @@ public final class MediaPrompt implements AutoCloseable {
         try {
             return (int) MtmdBindings.mtmd_helper_get_n_pos.invokeExact(ptr());
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Failed to count the prompt's positions", t, IllegalStateException::new);
         }
     }
     
@@ -91,7 +92,7 @@ public final class MediaPrompt implements AutoCloseable {
         try {
             MtmdBindings.mtmd_input_chunks_free.invokeExact(chunks);
         } catch (Throwable t) {
-            throw new IllegalStateException(t);
+            throw NativeCalls.failure("Failed to free the prompt", t, IllegalStateException::new);
         }
     }
 }

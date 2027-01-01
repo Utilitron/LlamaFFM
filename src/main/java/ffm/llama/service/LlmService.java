@@ -20,6 +20,7 @@ import ffm.llama.session.GenerationResult;
 import ffm.llama.session.GenerationSession;
 import ffm.llama.session.strategy.ContextStrategy;
 import ffm.llama.utils.LlmToolGrammar;
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.NativeMemoryUtils;
 import ffm.llama.utils.TemplateDetector;
 
@@ -348,7 +349,7 @@ public class LlmService implements AutoCloseable {
             }
             return prompt;
         } catch (Throwable e) {
-            throw new RuntimeException("Failed to apply chat template", e);
+            throw NativeCalls.failure("Failed to apply chat template", e);
         }
     }
     
@@ -799,7 +800,7 @@ public class LlmService implements AutoCloseable {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Scoring failed", t);
+            throw NativeCalls.failure("Scoring failed", t);
         }
     }
     
@@ -855,7 +856,7 @@ public class LlmService implements AutoCloseable {
             }
             
         } catch (Throwable e) {
-            throw new RuntimeException("Embedding generation failed", e);
+            throw NativeCalls.failure("Embedding generation failed", e);
         }
     }
     

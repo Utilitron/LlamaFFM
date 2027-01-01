@@ -1,5 +1,7 @@
 package ffm.llama.binding;
 
+import ffm.llama.utils.NativeCalls;
+
 import java.lang.foreign.*;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.VarHandle;
@@ -89,7 +91,7 @@ public final class FileBindings {
             QUANTIZE_PARAMS_SIZE = size;
             NO_TYPE = probe.get(JAVA_INT, QUANTIZE_PARAMS_LAYOUT.byteOffset(MemoryLayout.PathElement.groupElement("output_tensor_type")));
         } catch (Throwable t) {
-            throw new IllegalStateException("Failed to read the quantization settings of the loaded llama.cpp build", t);
+            throw NativeCalls.failure("Failed to read the quantization settings of the loaded llama.cpp build", t, IllegalStateException::new);
         }
     }
     

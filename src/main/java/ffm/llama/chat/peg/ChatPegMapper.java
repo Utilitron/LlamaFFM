@@ -193,19 +193,15 @@ public class ChatPegMapper {
     // HELPERS
     // ============================================================================
     
-    static boolean isSpace(char c) {
-        return ChatPegBuilder.isSpace(c);
-    }
-    
     static String trimTrailingSpace(String s) {
         int end = s.length();
-        while (end > 0 && isSpace(s.charAt(end - 1))) end--;
+        while (end > 0 && ChatPegBuilder.isSpace(s.charAt(end - 1))) end--;
         return s.substring(0, end);
     }
     
     /** At most one leading space, and every trailing one */
     static String trim(String s) {
-        int start = !s.isEmpty() && isSpace(s.charAt(0)) ? 1 : 0;
+        int start = !s.isEmpty() && ChatPegBuilder.isSpace(s.charAt(0)) ? 1 : 0;
         return trimTrailingSpace(s.substring(start));
     }
     

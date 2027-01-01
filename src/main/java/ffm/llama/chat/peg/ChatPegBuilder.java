@@ -5,7 +5,6 @@ import ffm.llama.json.Json;
 
 import java.util.*;
 import java.util.function.BiConsumer;
-import java.util.function.IntFunction;
 
 /**
  * A {@link PegBuilder} with the tags that the {@link ChatPegMapper} turns into a message, and the tool call formats
@@ -92,22 +91,22 @@ public class ChatPegBuilder extends PegBuilder {
     public Parser permute(String rulePrefix, List<Parser> parsers) {
         if (parsers.isEmpty()) return eps();
         if (parsers.size() == 1 || parsers.size() > MAX_PERMUTE) return sequence(parsers);
-        Map<Integer, Parser> rules = new HashMap<>();
-        IntFunction<Parser>[] remainingOf = new IntFunction[1];
-        remainingOf[0] = remaining -> {
-            if (remaining == 0) return eps();
-            Parser cached = rules.get(remaining);
-            if (cached != null) return cached;
-            Parser alternatives = choice();
-            for (int i = 0; i < parsers.size(); i++) {
-                int bit = 1 << i;
-                if ((remaining & bit) != 0) alternatives = alternatives.or(parsers.get(i).plus(remainingOf[0].apply(remaining & ~bit)));
-            }
-            Parser rule = rule(rulePrefix + "-" + remaining, alternatives);
-            rules.put(remaining, rule);
-            return rule;
-        };
-        return remainingOf[0].apply((1 << parsers.size()) - 1);
+        return permutation(rulePrefix, parsers, (1 << parsers.size()) - 1, new HashMap<>());
+    }
+    
+    /** The rule for the parsers whose bits are set in remaining, in any order */
+    private Parser permutation(String rulePrefix, List<Parser> parsers, int remaining, Map<Integer, Parser> rules) {
+        if (remaining == 0) return eps();
+        Parser cached = rules.get(remaining);
+        if (cached != null) return cached;
+        Parser alternatives = choice();
+        for (int i = 0; i < parsers.size(); i++) {
+            int bit = 1 << i;
+            if ((remaining & bit) != 0) alternatives = alternatives.or(parsers.get(i).plus(permutation(rulePrefix, parsers, remaining & ~bit, rules)));
+        }
+        Parser rule = rule(rulePrefix + "-" + remaining, alternatives);
+        rules.put(remaining, rule);
+        return rule;
     }
     
     /** The start of the string, up to the delimiter */
@@ -145,7 +144,8 @@ public class ChatPegBuilder extends PegBuilder {
         return parser;
     }
     
-    static boolean isSpace(char c) {
+    /** The whitespace of C's isspace, which llama.cpp's parsers use */
+    public static boolean isSpace(char c) {
         return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0x0B || c == 0x0C;
     }
     
