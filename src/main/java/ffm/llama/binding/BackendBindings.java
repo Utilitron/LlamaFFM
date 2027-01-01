@@ -48,12 +48,15 @@ public final class BackendBindings {
     private BackendBindings() {}
     
     static MethodHandle ggml(String function, FunctionDescriptor descriptor) {
+        return LINKER.downcallHandle(ggmlAddress(function), descriptor);
+    }
+    
+    static MemorySegment ggmlAddress(String function) {
         // Windows does not search the ggml libraries through llama.dll, but llama.dll has already loaded them
-        MemorySegment address = LOOKUP.find(function)
+        return LOOKUP.find(function)
                 .or(() -> library("ggml").find(function))
                 .or(() -> library("ggml-base").find(function))
                 .orElseThrow(() -> new IllegalStateException(function + " not found in the loaded llama library"));
-        return LINKER.downcallHandle(address, descriptor);
     }
     
     private static SymbolLookup library(String name) {

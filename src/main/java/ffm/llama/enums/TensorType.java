@@ -40,4 +40,12 @@ public enum TensorType {
     TensorType(int value) {this.value = value;}
     
     public int getValue() {return value;}
+    
+    /** The type with this ggml_type number, or null if LlamaFFM does not know it */
+    public static TensorType fromValue(int value) {
+        for (TensorType type : values()) {
+            if (type.value == value) return type;
+        }
+        return null;
+    }
 }
