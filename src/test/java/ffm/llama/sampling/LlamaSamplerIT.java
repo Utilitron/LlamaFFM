@@ -197,4 +197,33 @@ class LlamaSamplerIT extends IntegrationTestBase {
         }
         return context.decoder().getSampled(-1);
     }
+    
+    private static final String SCHEMA = """
+            {"type": "object", "properties": {"ok": {"type": "boolean"}, "n": {"type": "integer", "minimum": 1, "maximum": 99},
+             "color": {"enum": ["red", "green"]}}, "required": ["ok", "n", "color"], "additionalProperties": false}""";
+    
+    @Test
+    @DisplayName("Should only write JSON that matches a JSON schema")
+    void shouldFollowJsonSchema() {
+        assertMatchesSchema(generate(greedy().grammar(LlamaGrammar.fromJsonSchema(SCHEMA)).build(), "Answer in JSON:", 60));
+        
+        // The schema of the model's configuration, for samplers without a grammar
+        try (LlamaModel schemaModel = new LlamaModel(resourceToPath(getTestModelPath()).toString(),
+                ModelConfig.Builder.create().contextSize(512).batchSize(128).jsonSchema(SCHEMA).build());
+             LlamaContext schemaContext = new LlamaContext(schemaModel);
+             GenerationSession session = GenerationSession.builder().model(schemaModel).context(schemaContext).sampler(greedy().build()).build()) {
+            session.prefill(schemaModel.tokenize("Answer in JSON:", true, false));
+            assertMatchesSchema(session.generateToString(60));
+        }
+    }
+    
+    @SuppressWarnings("unchecked")
+    private static void assertMatchesSchema(String text) {
+        Map<String, Object> json = (Map<String, Object>) ffm.llama.json.Json.parse(text);
+        assertEquals(List.of("ok", "n", "color"), List.copyOf(json.keySet()), text);
+        assertInstanceOf(Boolean.class, json.get("ok"));
+        long n = (Long) json.get("n");
+        assertTrue(n >= 1 && n <= 99, text);
+        assertTrue(List.of("red", "green").contains(json.get("color")), text);
+    }
 }

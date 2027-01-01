@@ -1,5 +1,7 @@
 package ffm.llama.sampling;
 
+import ffm.llama.grammar.JsonSchemaGrammar;
+
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.context.LlamaContext;
 
@@ -41,7 +43,16 @@ public class LlamaSampler implements AutoCloseable {
      * Create a sampler with custom configuration
      */
     public LlamaSampler(SamplerConfig config, MemorySegment vocabPtr) {
+        this(config, vocabPtr, null);
+    }
+    
+    /**
+     * @param defaultGrammar Used when the configuration has no grammar, such as the JSON schema of a model's
+     *                       {@code ModelConfig}. May be null
+     */
+    public LlamaSampler(SamplerConfig config, MemorySegment vocabPtr, LlamaGrammar defaultGrammar) {
         this.vocabPtr = vocabPtr;
+        LlamaGrammar grammar = config.grammar != null ? config.grammar : defaultGrammar;
         this.gpuSampling = config.gpuSampling;
 
         // Use confined arena for parameter allocation during construction
@@ -63,7 +74,7 @@ public class LlamaSampler implements AutoCloseable {
             
             // Add samplers based on configuration
             try {
-                buildSamplerChain(config);
+                buildSamplerChain(config, grammar);
             } catch (Throwable t) {
                 close();
                 throw t;
@@ -77,11 +88,11 @@ public class LlamaSampler implements AutoCloseable {
     /**
      * Build the sampler chain based on configuration
      */
-    private void buildSamplerChain(SamplerConfig config) throws Throwable {
+    private void buildSamplerChain(SamplerConfig config, LlamaGrammar grammar) throws Throwable {
         // The grammar goes first: top-k and top-p could otherwise remove every token it allows
-        if (config.grammar != null) {
+        if (grammar != null) {
             requireVocab("A grammar");
-            grammarSampler = add(createGrammarSampler(config.grammar));
+            grammarSampler = add(createGrammarSampler(grammar));
         }
         
         addLogitBias(config);
@@ -405,6 +416,15 @@ public class LlamaSampler implements AutoCloseable {
         
         public static LlamaGrammar of(String gbnf) {
             return new LlamaGrammar(gbnf, "root");
+        }
+        
+        /**
+         * A grammar that allows only JSON that matches a JSON schema, see {@link JsonSchemaGrammar}
+         *
+         * @throws IllegalArgumentException if the schema is invalid or uses what a grammar cannot express
+         */
+        public static LlamaGrammar fromJsonSchema(String schema) {
+            return of(JsonSchemaGrammar.convert(schema));
         }
         
         /**

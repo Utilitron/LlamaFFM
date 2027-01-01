@@ -81,7 +81,8 @@ public class ModelConfig {
     private final KVCacheType cacheTypeV;
     
     /**
-     * Optional JSON schema for constrained decoding (sets enableGrammar automatically).
+     * Optional JSON schema that generated text must match (sets enableGrammar automatically). GenerationSession and
+     * LlmService apply it to samplers without a grammar of their own.
      */
     private final String jsonSchema;
     
