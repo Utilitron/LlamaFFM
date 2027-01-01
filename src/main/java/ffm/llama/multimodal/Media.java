@@ -12,61 +12,149 @@ import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * An image or a piece of audio to put in a prompt. Close it when it is no longer needed.
- * <p>Files are read by llama.cpp: JPEG, PNG, GIF, BMP, TGA and PNM images, and WAV, MP3 and FLAC audio.
+ * An image, a piece of audio or a video to put in a prompt. Close it when it is no longer needed.
+ * <p>Files are read by llama.cpp: JPEG, PNG, GIF, BMP, TGA and PNM images, WAV, MP3 and FLAC audio, and videos.
  * Audio is converted to the rate that the projector needs, so a file is tied to the projector that read it.
+ * <p>llama.cpp reads a video with ffmpeg, which libmtmd must be built with ({@code MTMD_VIDEO}) and which must be
+ * installed, or with a {@link VideoDecoder} of the application's own. It reads the frames while it tokenizes the
+ * prompt, so a video goes into one prompt only.
  */
 public final class Media implements AutoCloseable {
     
     private final MemorySegment bitmap;
+    /** For a video: llama.cpp's reader, which the bitmap reads the frames from. Otherwise NULL */
+    private final MemorySegment video;
+    private final NativeVideoDecoder decoder;
     private final AtomicBoolean closed = new AtomicBoolean();
+    private final AtomicBoolean used = new AtomicBoolean();
     
     private Media(MemorySegment bitmap) {
+        this(bitmap, MemorySegment.NULL, null);
+    }
+    
+    private Media(MemorySegment bitmap, MemorySegment video, NativeVideoDecoder decoder) {
         this.bitmap = bitmap;
+        this.video = video;
+        this.decoder = decoder;
     }
     
     /**
-     * Read an image or audio file
+     * What kind of media a file holds, and its size, from its headers only
+     *
+     * @param type       IMAGE, AUDIO, VIDEO, or UNKNOWN if llama.cpp does not know the format
+     * @param width      of an image or of a video's frames
+     * @param height     of an image or of a video's frames
+     * @param sampleRate of audio, at the file's own rate
+     * @param duration   of audio or a video in seconds, or -1 if not known
+     * @param frameCount of a video, or -1 if not known
+     */
+    public record Info(Type type, int width, int height, int sampleRate, float duration, int frameCount) {
+        public enum Type { UNKNOWN, IMAGE, AUDIO, VIDEO }
+    }
+    
+    /**
+     * Read what kind of media a file holds without decoding it. Videos are read with ffprobe, or the options' decoder
+     *
+     * @throws UnsupportedOperationException if libmtmd is missing or older than b13741
+     */
+    public static Info probe(byte[] file, VideoOptions options) {
+        MtmdBindings.require();
+        try (Arena arena = Arena.ofConfined()) {
+            NativeVideoDecoder decoder = options.decoder() != null ? new NativeVideoDecoder(options.decoder()) : null;
+            try {
+                MemorySegment buffer = arena.allocateFrom(ValueLayout.JAVA_BYTE, file);
+                MemorySegment out = arena.allocate(MtmdBindings.MEDIA_META);
+                int result = (int) MtmdBindings.mtmd_helper_get_media_meta.invokeExact(buffer, (long) file.length,
+                        options(arena, options, decoder), out);
+                int type = out.get(ValueLayout.JAVA_INT, 0);
+                if (result != 0 || type < 0 || type > 3) return new Info(Info.Type.UNKNOWN, 0, 0, 0, -1, -1);
+                return new Info(Info.Type.values()[type], out.get(ValueLayout.JAVA_INT, 4), out.get(ValueLayout.JAVA_INT, 8),
+                        out.get(ValueLayout.JAVA_INT, 12), out.get(ValueLayout.JAVA_FLOAT, 16), out.get(ValueLayout.JAVA_INT, 20));
+            } finally {
+                if (decoder != null) decoder.close();
+            }
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException("Failed to read the media", t);
+        }
+    }
+    
+    /**
+     * Read an image, audio or video file, a video with the {@linkplain VideoOptions#defaults() default options}
      *
      * @throws IllegalArgumentException if the file cannot be read, or its format is not one that llama.cpp knows
      */
     public static Media fromFile(MultimodalProjector projector, Path file) {
+        return fromFile(projector, file, VideoOptions.defaults());
+    }
+    
+    /**
+     * Read an image, audio or video file
+     *
+     * @throws IllegalArgumentException if the file cannot be read, or its format is not one that llama.cpp knows
+     */
+    public static Media fromFile(MultimodalProjector projector, Path file, VideoOptions options) {
         if (!Files.isRegularFile(file)) throw new IllegalArgumentException("No such file: " + file);
         try {
-            return fromBytes(projector, Files.readAllBytes(file));
+            return fromBytes(projector, Files.readAllBytes(file), options);
         } catch (java.io.IOException e) {
             throw new IllegalArgumentException("Cannot read " + file, e);
         }
     }
     
     /**
-     * Read an image or audio file that is already in memory
+     * Read an image, audio or video file that is already in memory, a video with the default options
      *
      * @throws IllegalArgumentException if its format is not one that llama.cpp knows
      */
     public static Media fromBytes(MultimodalProjector projector, byte[] file) {
+        return fromBytes(projector, file, VideoOptions.defaults());
+    }
+    
+    /**
+     * Read an image, audio or video file that is already in memory
+     *
+     * @throws IllegalArgumentException if its format is not one that llama.cpp knows, or it is a video and the
+     *                                  projector has no vision
+     */
+    public static Media fromBytes(MultimodalProjector projector, byte[] file, VideoOptions options) {
         if (file.length == 0) throw new IllegalArgumentException("The file is empty");
+        NativeVideoDecoder decoder = options.decoder() != null ? new NativeVideoDecoder(options.decoder()) : null;
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment buffer = arena.allocateFrom(ValueLayout.JAVA_BYTE, file);
-            MemorySegment options = defaultOptions(arena);
             MemorySegment wrapper = (MemorySegment) MtmdBindings.mtmd_helper_bitmap_init_from_buf.invokeExact(
-                    (SegmentAllocator) arena, projector.ptr(), buffer, (long) file.length, false, options);
+                    (SegmentAllocator) arena, projector.ptr(), buffer, (long) file.length, false, options(arena, options, decoder));
             MemorySegment bitmap = wrapper.get(ValueLayout.ADDRESS, 0);
             MemorySegment video = wrapper.get(ValueLayout.ADDRESS, ValueLayout.ADDRESS.byteSize());
-            if (!video.equals(MemorySegment.NULL)) {
-                MtmdBindings.mtmd_helper_video_free.invokeExact(video);
-                if (!bitmap.equals(MemorySegment.NULL)) MtmdBindings.mtmd_bitmap_free.invokeExact(bitmap);
-                throw new IllegalArgumentException("Videos are not supported yet");
-            }
             if (bitmap.equals(MemorySegment.NULL)) {
-                throw new IllegalArgumentException("llama.cpp cannot read this file as an image or audio");
+                if (!video.equals(MemorySegment.NULL)) MtmdBindings.mtmd_helper_video_free.invokeExact(video);
+                throw new IllegalArgumentException("llama.cpp cannot read this file as an image, audio or video. "
+                        + "A video needs ffmpeg and a libmtmd built with MTMD_VIDEO, or a VideoDecoder; enable logging to see why");
             }
-            return new Media(bitmap);
-        } catch (RuntimeException e) {
-            throw e;
+            if (video.equals(MemorySegment.NULL)) {
+                if (decoder != null) decoder.close();
+                return new Media(bitmap);
+            }
+            return new Media(bitmap, video, decoder);
         } catch (Throwable t) {
+            if (decoder != null) decoder.close();
+            if (t instanceof RuntimeException e) throw e;
             throw new IllegalStateException("Failed to read the media", t);
         }
+    }
+    
+    /** The build's defaults, with the video options written over them */
+    private static MemorySegment options(Arena arena, VideoOptions video, NativeVideoDecoder decoder) throws Throwable {
+        MemorySegment options = defaultOptions(arena);
+        options.set(ValueLayout.JAVA_FLOAT, MtmdBindings.VIDEO_FPS_TARGET, video.fps());
+        options.set(ValueLayout.JAVA_LONG, MtmdBindings.VIDEO_TIMESTAMP_INTERVAL_MS, video.timestampIntervalMs());
+        options.set(ValueLayout.JAVA_BOOLEAN, MtmdBindings.VIDEO_NO_SOUNDTRACK, !video.soundtrack());
+        // libmtmd keeps the directory only while it opens the video
+        options.set(ValueLayout.ADDRESS, MtmdBindings.VIDEO_FFMPEG_BIN_DIR, video.ffmpegDirectory() == null
+                ? MemorySegment.NULL : arena.allocateFrom(video.ffmpegDirectory().toString()));
+        options.set(ValueLayout.ADDRESS, MtmdBindings.VIDEO_DECODER, decoder == null ? MemorySegment.NULL : decoder.struct());
+        return options;
     }
     
     /**
@@ -116,6 +204,18 @@ public final class Media implements AutoCloseable {
         return (MemorySegment) MtmdBindings.mtmd_helper_init_opt_default.invokeExact((SegmentAllocator) arena);
     }
     
+    /** @return whether this is a video */
+    public boolean isVideo() {
+        return !video.equals(MemorySegment.NULL);
+    }
+    
+    /** A video's frames are read once, into the first prompt it is tokenized into */
+    void markUsed() {
+        if (isVideo() && !used.compareAndSet(false, true)) {
+            throw new IllegalStateException("A video goes into one prompt only. Read it again for another");
+        }
+    }
+    
     /** @return whether this is audio rather than an image */
     public boolean isAudio() {
         try {
@@ -125,7 +225,7 @@ public final class Media implements AutoCloseable {
         }
     }
     
-    /** @return the width of an image in pixels, or the number of samples of audio */
+    /** @return the width of an image in pixels, or the number of samples of audio. 0 for a video */
     public int getWidth() {
         try {
             return (int) MtmdBindings.mtmd_bitmap_get_nx.invokeExact(ptr());
@@ -185,8 +285,11 @@ public final class Media implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) return;
         try {
             MtmdBindings.mtmd_bitmap_free.invokeExact(bitmap);
+            if (!video.equals(MemorySegment.NULL)) MtmdBindings.mtmd_helper_video_free.invokeExact(video);
         } catch (Throwable t) {
             throw new IllegalStateException(t);
+        } finally {
+            if (decoder != null) decoder.close();
         }
     }
 }
