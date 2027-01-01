@@ -237,7 +237,7 @@ public class ChatPegMapper {
     }
     
     /** The string JSON-escaped, without the quotes */
-    static String escapeJsonStringInner(String s) {
+    public static String escapeJsonStringInner(String s) {
         String quoted = Json.quote(s);
         return quoted.substring(1, quoted.length() - 1);
     }

@@ -36,6 +36,22 @@ public record TemplateCaps(boolean supportsTools, boolean supportsToolCalls, boo
         reasoningEffortRejected = List.copyOf(reasoningEffortRejected);
     }
     
+    /**
+     * These caps with the effort levels that a template is known to read, as llama.cpp's
+     * jinja::caps_set_reasoning_effort_levels. The other levels, except "none", count as rejected.
+     */
+    public TemplateCaps withReasoningEffortLevels(List<String> levels) {
+        List<String> rejected = new ArrayList<>();
+        if (!levels.isEmpty()) {
+            for (String level : REASONING_EFFORTS) {
+                // "none" also turns thinking off, so it is not answered with an error
+                if (!level.equals("none") && !levels.contains(level)) rejected.add(level);
+            }
+        }
+        return new TemplateCaps(supportsTools, supportsToolCalls, supportsSystemRole, supportsParallelToolCalls, supportsPreserveReasoning,
+                !levels.isEmpty(), levels, rejected, supportsStringContent, supportsTypedContent, supportsObjectArguments);
+    }
+    
     static void applyPreserveReasoning(Context ctx, boolean enabled) {
         ctx.set("preserve_thinking", Value.of(enabled));
         ctx.set("clear_thinking", Value.of(!enabled));
