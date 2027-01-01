@@ -3,6 +3,8 @@ package ffm.llama.batch;
 import ffm.llama.binding.BatchBindings;
 import ffm.llama.binding.LlamaBindings;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
 
 /**
  * Handles batch decoding and retrieval of logits / embeddings.
@@ -99,6 +101,39 @@ public class BatchDecoder {
         } catch (Throwable t) {
             throw new RuntimeException("Failed to get logits", t);
         }
+    }
+    
+    /**
+     * What the samplers on the GPU left of the choice for the next token
+     * (see {@link ffm.llama.context.LlamaContext#setSampler}).
+     *
+     * @param token         The chosen token, or -1 if the last samplers run on the CPU
+     * @param candidates    Token IDs that are left. Empty if it is still the whole vocabulary, in order
+     * @param logits        Score of each candidate
+     * @param probabilities Probability of each candidate. Empty if the samplers did not compute them
+     */
+    public record Sampled(int token, int[] candidates, float[] logits, float[] probabilities) {}
+    
+    /**
+     * Get the result of sampling on the GPU for a token in the batch
+     *
+     * @param i token index (-1 for the last one)
+     */
+    public Sampled getSampled(int i) {
+        try {
+            return new Sampled((int) BatchBindings.llama_get_sampled_token_ith.invoke(ctx, i),
+                    sampled(BatchBindings.llama_get_sampled_candidates_ith, BatchBindings.llama_get_sampled_candidates_count_ith, i).toArray(ValueLayout.JAVA_INT),
+                    sampled(BatchBindings.llama_get_sampled_logits_ith, BatchBindings.llama_get_sampled_logits_count_ith, i).toArray(ValueLayout.JAVA_FLOAT),
+                    sampled(BatchBindings.llama_get_sampled_probs_ith, BatchBindings.llama_get_sampled_probs_count_ith, i).toArray(ValueLayout.JAVA_FLOAT));
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to get the sampling result", t);
+        }
+    }
+    
+    private MemorySegment sampled(MethodHandle values, MethodHandle count, int i) throws Throwable {
+        int size = (int) count.invoke(ctx, i);
+        MemorySegment data = (MemorySegment) values.invoke(ctx, i);
+        return size == 0 || data.equals(MemorySegment.NULL) ? MemorySegment.NULL : data.reinterpret(4L * size);
     }
     
     /**

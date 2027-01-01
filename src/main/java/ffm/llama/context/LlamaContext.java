@@ -15,6 +15,7 @@ import ffm.llama.enums.KVCacheType;
 import ffm.llama.model.ControlVector;
 import ffm.llama.model.LlamaModel;
 import ffm.llama.model.LoraAdapter;
+import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.utils.PerformanceMonitor;
 
 import java.lang.foreign.Arena;
@@ -26,6 +27,8 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
@@ -56,6 +59,8 @@ public class LlamaContext implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private MemorySegment threadPool;
     private MemorySegment abortStub;
+    /** Samplers that run on the GPU, by sequence */
+    private final Map<Integer, LlamaSampler> samplers = new HashMap<>();
     private volatile BooleanSupplier abortCheck;
 
     /**
@@ -387,6 +392,43 @@ public class LlamaContext implements AutoCloseable {
             return check != null && check.getAsBoolean();
         } catch (Throwable t) {
             return true;
+        }
+    }
+    
+    /**
+     * Run a sampler on the GPU as part of each decode, so that the scores of the whole vocabulary need not be copied
+     * to the CPU. Set it before decoding the prompt. {@link LlamaSampler#sample} then returns the token, and
+     * {@code getLogits} has no scores for the sequence. Each batch can ask for one result per sequence.
+     * {@link ffm.llama.session.GenerationSession} does this for {@code SamplerConfig.gpuSampling}.
+     * llama.cpp marks this as experimental.
+     *
+     * @param seqId   Sequence that the sampler is for
+     * @param sampler The sampler, which can be set only once, or null to sample on the CPU again
+     * @return false if llama.cpp cannot do this for the model, and samples on the CPU instead
+     */
+    public boolean setSampler(int seqId, LlamaSampler sampler) {
+        ensureNotClosed();
+        if (seqId < 0 || seqId >= modelConfig.getMaxSequences()) throw new IllegalArgumentException("Invalid sequence " + seqId);
+        try {
+            MemorySegment chain = sampler == null ? MemorySegment.NULL : sampler.attachTo(this);
+            boolean accepted = (boolean) BatchBindings.llama_set_sampler.invoke(ctx, seqId, chain);
+            if (accepted && sampler != null) samplers.put(seqId, sampler);
+            else samplers.remove(seqId);
+            return accepted;
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to set the sampler", t);
+        }
+    }
+    
+    /**
+     * Stop using a sampler. Called by the sampler before it closes, because llama.cpp keeps a pointer to it.
+     */
+    public void removeSampler(LlamaSampler sampler) {
+        if (isClosed()) return;
+        for (int seqId : List.copyOf(samplers.keySet())) {
+            if (samplers.get(seqId) == sampler) setSampler(seqId, null);
         }
     }
     

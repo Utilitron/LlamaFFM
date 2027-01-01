@@ -27,6 +27,8 @@ public class LlamaSampler implements AutoCloseable {
     /** Samplers that look at the tokens so far, including the prompt */
     private final List<MemorySegment> historySamplers = new ArrayList<>();
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final boolean gpuSampling;
+    private LlamaContext attachedTo;
     
     /**
      * Create a sampler with default greedy strategy
@@ -40,6 +42,7 @@ public class LlamaSampler implements AutoCloseable {
      */
     public LlamaSampler(SamplerConfig config, MemorySegment vocabPtr) {
         this.vocabPtr = vocabPtr;
+        this.gpuSampling = config.gpuSampling;
 
         // Use confined arena for parameter allocation during construction
         // Arena is closed after initialization since params are only needed during setup
@@ -293,6 +296,23 @@ public class LlamaSampler implements AutoCloseable {
     }
     
     /**
+     * Whether the configuration asks to sample on the GPU
+     */
+    public boolean isGpuSampling() {
+        return gpuSampling;
+    }
+    
+    /**
+     * Called by {@link LlamaContext#setSampler}. llama.cpp ends the program if a sampler is set a second time.
+     */
+    public MemorySegment attachTo(LlamaContext context) {
+        ensureNotClosed();
+        if (attachedTo != null) throw new IllegalStateException("This sampler was already set on a context. Create a new one");
+        attachedTo = context;
+        return samplerChain;
+    }
+    
+    /**
      * Sample a token from logits
      *
      * @param ctx Context containing the logits
@@ -337,6 +357,7 @@ public class LlamaSampler implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) return;
         
         try {
+            if (attachedTo != null) attachedTo.removeSampler(this);
             LlamaBindings.llama_sampler_free.invoke(samplerChain);
         } catch (Throwable t) {
             System.err.println("Warning: Failed to free sampler: " + t.getMessage());
@@ -528,6 +549,8 @@ public class LlamaSampler implements AutoCloseable {
         public final boolean infill;
         /** Added to the score of each token ID. Negative infinity bans the token */
         public final Map<Integer, Float> logitBias;
+        /** Sample on the GPU as far as possible */
+        public final boolean gpuSampling;
         // These are null when off
         public final Penalties penalties;
         public final Dry dry;
@@ -551,6 +574,7 @@ public class LlamaSampler implements AutoCloseable {
             this.typicalP = builder.typicalP;
             this.topNSigma = builder.topNSigma;
             this.infill = builder.infill;
+            this.gpuSampling = builder.gpuSampling;
             this.logitBias = builder.logitBias;
             this.penalties = builder.penalties;
             this.dry = builder.dry;
@@ -623,6 +647,7 @@ public class LlamaSampler implements AutoCloseable {
             private float typicalP = 1.0f;
             private float topNSigma = 0.0f;
             private boolean infill = false;
+            private boolean gpuSampling = false;
             private Map<Integer, Float> logitBias = Map.of();
             private Penalties penalties = null;
             private Dry dry = null;
@@ -673,6 +698,17 @@ public class LlamaSampler implements AutoCloseable {
             
             public Builder topNSigma(float topNSigma) {
                 this.topNSigma = topNSigma;
+                return this;
+            }
+            
+            /**
+             * Sample on the GPU as far as possible, which saves copying the scores of the whole vocabulary for each
+             * token. These run there: logit bias, repetition penalties, temperature, top-k, top-p, min-p, dynamic
+             * temperature, greedy and random. From the first one that does not, the rest run on the CPU, so this does
+             * nothing with a grammar. The same seed can give other text than on the CPU. Experimental in llama.cpp.
+             */
+            public Builder gpuSampling(boolean gpuSampling) {
+                this.gpuSampling = gpuSampling;
                 return this;
             }
             

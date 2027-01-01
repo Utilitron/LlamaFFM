@@ -58,6 +58,8 @@ public class GenerationSession implements AutoCloseable {
         this.cachedTokens = new int[0];
         this.cachePosition = 0;
         this.closed = false;
+        
+        if (sampler.isGpuSampling()) context.setSampler(0, sampler);
     }
     
     public static Builder builder() {
@@ -94,9 +96,11 @@ public class GenerationSession implements AutoCloseable {
         long startNanos = System.nanoTime();
         
         try {
+            // The repetition penalties cover the prompt too. On the GPU they already run during the decode
+            sampler.acceptPrompt(tokens);
+            
             if (encoder) {
                 encode(tokens);
-                sampler.acceptPrompt(tokens);
                 cachedTokens = new int[]{model.getDecoderStartToken()};
                 cachePosition = 1;
                 promptTokens = 1;
@@ -125,9 +129,6 @@ public class GenerationSession implements AutoCloseable {
                 
                 processed += chunkSize;
             }
-            
-            // The repetition penalties cover the prompt too
-            sampler.acceptPrompt(tokens);
             
             // Update session state
             cachedTokens = appendTokens(cachedTokens, tokens);
