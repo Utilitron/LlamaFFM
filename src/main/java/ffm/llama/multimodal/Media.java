@@ -56,7 +56,7 @@ public final class Media implements AutoCloseable {
     /**
      * Read what kind of media a file holds without decoding it. Videos are read with ffprobe, or the options' decoder
      *
-     * @throws UnsupportedOperationException if libmtmd is missing or older than b13741
+     * @throws UnsupportedOperationException if libmtmd is missing or older than b13576
      */
     public static Info probe(byte[] file, VideoOptions options) {
         MtmdBindings.require();
@@ -146,13 +146,24 @@ public final class Media implements AutoCloseable {
     /** The build's defaults, with the video options written over them */
     private static MemorySegment options(Arena arena, VideoOptions video, NativeVideoDecoder decoder) throws Throwable {
         MemorySegment options = defaultOptions(arena);
+        if (MtmdBindings.VIDEO_PROBLEM != null) {
+            // The build's own defaults still read images, audio and videos
+            if (video.equals(VideoOptions.defaults())) return options;
+            throw new UnsupportedOperationException(MtmdBindings.VIDEO_PROBLEM);
+        }
+        if (decoder != null && !MtmdBindings.VIDEO_HAS_DECODER) {
+            throw new UnsupportedOperationException("A VideoDecoder needs libmtmd b13576 or newer. This build reads videos only with ffmpeg");
+        }
         options.set(ValueLayout.JAVA_FLOAT, MtmdBindings.VIDEO_FPS_TARGET, video.fps());
         options.set(ValueLayout.JAVA_LONG, MtmdBindings.VIDEO_TIMESTAMP_INTERVAL_MS, video.timestampIntervalMs());
         options.set(ValueLayout.JAVA_BOOLEAN, MtmdBindings.VIDEO_NO_SOUNDTRACK, !video.soundtrack());
         // libmtmd keeps the directory only while it opens the video
         options.set(ValueLayout.ADDRESS, MtmdBindings.VIDEO_FFMPEG_BIN_DIR, video.ffmpegDirectory() == null
                 ? MemorySegment.NULL : arena.allocateFrom(video.ffmpegDirectory().toString()));
-        options.set(ValueLayout.ADDRESS, MtmdBindings.VIDEO_DECODER, decoder == null ? MemorySegment.NULL : decoder.struct());
+        // Before b13576 the struct ends before the decoder, and the next field of the options is there
+        if (MtmdBindings.VIDEO_HAS_DECODER) {
+            options.set(ValueLayout.ADDRESS, MtmdBindings.VIDEO_DECODER, decoder == null ? MemorySegment.NULL : decoder.struct());
+        }
         return options;
     }
     

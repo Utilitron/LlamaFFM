@@ -1,6 +1,7 @@
 package ffm.llama.multimodal;
 
 import ffm.llama.IntegrationTestBase;
+import ffm.llama.TestBuilds;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.context.LlamaContext;
 import ffm.llama.json.Json;
@@ -8,6 +9,7 @@ import ffm.llama.model.LlamaModel;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +34,7 @@ class SpeechNormalizationIT extends IntegrationTestBase {
     @SuppressWarnings("unchecked")
     void shouldNormalizeLikeLlamaCpp() throws IOException {
         assumeTrue(MultimodalProjector.isAvailable() && MODEL != null && MMPROJ != null, "No normalizing speech model given");
+        TestBuilds.assumeArchitecture(Path.of(MODEL));
         Map<String, List<List<String>>> expected;
         try (InputStream in = getClass().getResourceAsStream("/chat/tts/llama-cpp-prompts.json")) {
             expected = (Map<String, List<List<String>>>) Json.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));

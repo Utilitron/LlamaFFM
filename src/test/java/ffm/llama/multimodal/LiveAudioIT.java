@@ -1,6 +1,7 @@
 package ffm.llama.multimodal;
 
 import ffm.llama.IntegrationTestBase;
+import ffm.llama.TestBuilds;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.context.LlamaContext;
 import ffm.llama.model.LlamaModel;
@@ -34,6 +35,7 @@ class LiveAudioIT extends IntegrationTestBase {
     @DisplayName("Should change the rate of audio as it arrives")
     void shouldResample() {
         assumeTrue(MultimodalProjector.isAvailable(), "libmtmd is not available");
+        TestBuilds.assumeMtmd("mtmd_helper_resampler_init", "b12347");
         float[] tone = new float[16000];
         for (int i = 0; i < tone.length; i++) tone[i] = (float) Math.sin(i * 2 * Math.PI * 440 / 16000);
         try (AudioResampler resampler = new AudioResampler(16000, 48000)) {
@@ -48,6 +50,7 @@ class LiveAudioIT extends IntegrationTestBase {
     @DisplayName("Should refuse live audio on a projector that does not take it")
     void shouldRefuseWithoutStream() {
         assumeTrue(MultimodalProjector.isAvailable() && VISION_MODEL != null && VISION_MMPROJ != null, "No vision model given");
+        TestBuilds.assumeMtmd("mtmd_support_audio_stream", "b12347");
         ModelConfig config = ModelConfig.Builder.create().contextSize(512).build();
         try (LlamaModel model = new LlamaModel(VISION_MODEL, config);
              MultimodalProjector projector = new MultimodalProjector(model, VISION_MMPROJ, ProjectorConfig.builder().warmup(false).build())) {
@@ -62,6 +65,8 @@ class LiveAudioIT extends IntegrationTestBase {
     void shouldTranscribeLive() {
         assumeTrue(MultimodalProjector.isAvailable() && MODEL != null && MMPROJ != null && SPEECH != null && SPEECH_TEXT != null,
                 "No live audio model given");
+        TestBuilds.assumeMtmd("mtmd_support_audio_stream", "b12347");
+        TestBuilds.assumeArchitecture(Path.of(MODEL));
         ModelConfig config = ModelConfig.Builder.create().contextSize(4096).batchSize(512).build();
         try (LlamaModel model = new LlamaModel(MODEL, config);
              MultimodalProjector projector = new MultimodalProjector(model, MMPROJ, ProjectorConfig.builder().warmup(false).build());

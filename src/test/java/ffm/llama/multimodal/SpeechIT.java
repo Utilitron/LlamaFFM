@@ -1,6 +1,8 @@
 package ffm.llama.multimodal;
 
 import ffm.llama.IntegrationTestBase;
+import ffm.llama.TestBuilds;
+import ffm.llama.binding.MtmdBindings;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.context.LlamaContext;
 import ffm.llama.model.LlamaModel;
@@ -9,6 +11,7 @@ import ffm.llama.session.GenerationSession;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -33,7 +36,8 @@ class SpeechIT extends IntegrationTestBase {
         try (LlamaModel model = new LlamaModel(VISION_MODEL, config);
              MultimodalProjector projector = new MultimodalProjector(model, VISION_MMPROJ, ProjectorConfig.builder().warmup(false).build());
              LlamaContext context = new LlamaContext(model, config)) {
-            assertFalse(SpeechSynthesizer.info(projector).canSpeak());
+            if (MtmdBindings.SPEECH_PROBLEM == null) assertFalse(SpeechSynthesizer.info(projector).canSpeak());
+            else assertThrows(UnsupportedOperationException.class, () -> SpeechSynthesizer.info(projector));
             assertThrows(UnsupportedOperationException.class, () -> new SpeechSynthesizer(projector, context));
             assertEquals("plain", SpeechSynthesizer.prompt(model, "plain", null, null));
         }
@@ -43,7 +47,19 @@ class SpeechIT extends IntegrationTestBase {
     @DisplayName("Should speak a sentence that the model then hears the same, whole and in pieces")
     void shouldSpeak() {
         assumeTrue(MultimodalProjector.isAvailable() && MODEL != null && MMPROJ != null, "No speech model given");
+        TestBuilds.assumeArchitecture(Path.of(MODEL));
         ModelConfig config = ModelConfig.Builder.create().contextSize(4096).batchSize(512).build();
+        if (MtmdBindings.SPEECH_PROBLEM != null) {
+            // An older build, whose speech struct LlamaFFM does not know: refused, with the reason
+            try (LlamaModel model = new LlamaModel(MODEL, config);
+                 MultimodalProjector projector = new MultimodalProjector(model, MMPROJ, ProjectorConfig.builder().warmup(false).build());
+                 LlamaContext context = new LlamaContext(model, config)) {
+                UnsupportedOperationException refused = assertThrows(UnsupportedOperationException.class,
+                        () -> new SpeechSynthesizer(projector, context).close());
+                assertEquals(MtmdBindings.SPEECH_PROBLEM, refused.getMessage());
+            }
+            return;
+        }
         try (LlamaModel model = new LlamaModel(MODEL, config);
              MultimodalProjector projector = new MultimodalProjector(model, MMPROJ, ProjectorConfig.builder().warmup(false).build());
              LlamaContext context = new LlamaContext(model, config)) {

@@ -1,6 +1,8 @@
 package ffm.llama.multimodal;
 
 import ffm.llama.IntegrationTestBase;
+import ffm.llama.TestBuilds;
+import ffm.llama.binding.MtmdBindings;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.context.LlamaContext;
 import ffm.llama.model.LlamaModel;
@@ -57,6 +59,8 @@ class MultimodalIT extends IntegrationTestBase {
             assertEquals(0.5f, data.getFloat(4));
         }
         
+        // Reading what a file holds came with b13576, after images and audio
+        if (!MtmdBindings.has("mtmd_helper_get_media_meta")) return;
         byte[] notMedia = "plain text".getBytes();
         assertEquals(Media.Info.Type.UNKNOWN, Media.probe(notMedia, VideoOptions.defaults().withDecoder(file -> null)).type());
         
@@ -162,6 +166,7 @@ class MultimodalIT extends IntegrationTestBase {
     @DisplayName("Should read a video with a decoder of the application's own, into one prompt only")
     void shouldReadVideoWithOwnDecoder() {
         assumeTrue(MultimodalProjector.isAvailable() && MODEL != null && MMPROJ != null, "No vision model given");
+        TestBuilds.assumeMtmd("mtmd_helper_get_media_meta", "b13576");
         ModelConfig config = ModelConfig.Builder.create().contextSize(4096).batchSize(2048).build();
         RedVideo decoder = new RedVideo();
         byte[] file = "RED video".getBytes();
@@ -207,6 +212,7 @@ class MultimodalIT extends IntegrationTestBase {
             return;
         }
         assumeTrue(ffmpeg.waitFor() == 0 && Files.exists(file), "ffmpeg could not make the video");
+        TestBuilds.assumeMtmd("mtmd_helper_get_media_meta", "b13576");
         ModelConfig config = ModelConfig.Builder.create().contextSize(4096).batchSize(2048).build();
         try (LlamaModel model = new LlamaModel(MODEL, config);
              MultimodalProjector projector = new MultimodalProjector(model, MMPROJ, ProjectorConfig.builder().warmup(false).build());
