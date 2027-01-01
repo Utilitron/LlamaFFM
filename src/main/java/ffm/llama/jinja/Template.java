@@ -115,20 +115,22 @@ public final class Template {
             }
         }
         JString text = execute(ctx);
+        // neighbors with the same mark are joined, as llama.cpp's gather_string_parts does, and empty parts are kept
         List<Part> parts = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         int currentMark = 0;
+        boolean started = false;
         for (JString.Part part : text.parts) {
-            if (part.text().isEmpty()) continue;
             int mark = part.mark() & (JString.MARK_INPUT | MARK_MEDIA);
-            if (!current.isEmpty() && mark != currentMark) {
+            if (started && mark != currentMark) {
                 parts.add(new Part(current.toString(), currentMark != 0, (currentMark & MARK_MEDIA) != 0));
                 current.setLength(0);
             }
+            started = true;
             currentMark = mark;
             current.append(part.text());
         }
-        if (!current.isEmpty()) parts.add(new Part(current.toString(), currentMark != 0, (currentMark & MARK_MEDIA) != 0));
+        if (started) parts.add(new Part(current.toString(), currentMark != 0, (currentMark & MARK_MEDIA) != 0));
         return Collections.unmodifiableList(parts);
     }
     

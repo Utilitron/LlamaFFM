@@ -97,6 +97,49 @@ public final class JsonSchemaGrammar {
         return out.toString();
     }
     
+    /** Adds rules to a grammar that {@link #build} makes */
+    public interface Builder {
+        /**
+         * @return The rule's name, with a number added if another rule already has the name
+         */
+        String addRule(String name, String rule);
+        
+        /**
+         * Add the rules for a schema, whose top rule gets the name, or {@code root} if the name is empty
+         *
+         * @return The top rule's name
+         */
+        String addSchema(String name, Node schema);
+    }
+    
+    /**
+     * Make a grammar from rules that the callback adds. A port of llama.cpp's {@code build_grammar}
+     *
+     * @throws IllegalArgumentException if a schema cannot be expressed as a grammar
+     */
+    public static String build(java.util.function.Consumer<Builder> callback) {
+        JsonSchemaGrammar converter = new JsonSchemaGrammar(false);
+        callback.accept(new Builder() {
+            @Override
+            public String addRule(String name, String rule) {
+                return converter.addRule(name, rule);
+            }
+            
+            @Override
+            public String addSchema(String name, Node schema) {
+                return converter.visit(schema, name.equals("root") ? "" : name);
+            }
+        });
+        if (!converter.errors.isEmpty()) {
+            throw new IllegalArgumentException("JSON schema conversion failed:\n" + String.join("\n", converter.errors));
+        }
+        StringBuilder out = new StringBuilder();
+        for (Map.Entry<String, String> rule : converter.rules.entrySet()) {
+            out.append(rule.getKey()).append(" ::= ").append(rule.getValue()).append('\n');
+        }
+        return out.toString();
+    }
+    
     // ============================================================================
     // HELPERS
     // ============================================================================

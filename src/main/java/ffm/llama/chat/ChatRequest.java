@@ -20,6 +20,24 @@ public final class ChatRequest {
     private final Boolean preserveReasoning;
     private final Map<String, Object> templateArguments;
     private final ZonedDateTime now;
+    private final ToolChoice toolChoice;
+    private final boolean parallelToolCalls;
+    private final String jsonSchema;
+    private final boolean extractReasoning;
+    private final Continuation continuation;
+    private final boolean promptHints;
+    
+    /** How the model goes on with the last message, as llama.cpp's {@code continue_final_message} */
+    public enum Continuation {
+        /** The last message is done, and the model writes a new one */
+        NONE,
+        /** Go on with the last message's content, or with its reasoning when it has only reasoning */
+        AUTO,
+        /** Go on with the last message's reasoning */
+        REASONING,
+        /** Go on with the last message's content */
+        CONTENT
+    }
     
     private ChatRequest(Builder b) {
         this.messages = List.copyOf(b.messages);
@@ -30,6 +48,12 @@ public final class ChatRequest {
         this.preserveReasoning = b.preserveReasoning;
         this.templateArguments = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(b.templateArguments));
         this.now = b.now;
+        this.toolChoice = b.toolChoice;
+        this.parallelToolCalls = b.parallelToolCalls;
+        this.jsonSchema = b.jsonSchema;
+        this.extractReasoning = b.extractReasoning;
+        this.continuation = b.continuation;
+        this.promptHints = b.promptHints;
     }
     
     public static Builder builder() {
@@ -60,6 +84,19 @@ public final class ChatRequest {
     /** The time the template sees, or null for now */
     public ZonedDateTime getNow() { return now; }
     
+    public ToolChoice getToolChoice() { return toolChoice; }
+    
+    public boolean isParallelToolCalls() { return parallelToolCalls; }
+    
+    /** The JSON schema the answer must match, or null */
+    public String getJsonSchema() { return jsonSchema; }
+    
+    public boolean isExtractReasoning() { return extractReasoning; }
+    
+    public Continuation getContinuation() { return continuation; }
+    
+    public boolean isPromptHints() { return promptHints; }
+    
     public static final class Builder {
         private final List<Message> messages = new ArrayList<>();
         private final List<ChatTool> tools = new ArrayList<>();
@@ -69,6 +106,12 @@ public final class ChatRequest {
         private Boolean preserveReasoning;
         private final Map<String, Object> templateArguments = new LinkedHashMap<>();
         private ZonedDateTime now;
+        private ToolChoice toolChoice = ToolChoice.AUTO;
+        private boolean parallelToolCalls;
+        private String jsonSchema;
+        private boolean extractReasoning = true;
+        private Continuation continuation = Continuation.NONE;
+        private boolean promptHints = true;
         
         public Builder messages(List<Message> messages) {
             this.messages.clear();
@@ -130,6 +173,48 @@ public final class ChatRequest {
         /** The time that the template sees in its date and {@code strftime_now} */
         public Builder now(ZonedDateTime now) {
             this.now = now;
+            return this;
+        }
+        
+        /** Whether the model may, must or must not call the tools, and which. {@link ToolChoice#AUTO} by default */
+        public Builder toolChoice(ToolChoice value) {
+            this.toolChoice = Objects.requireNonNull(value);
+            return this;
+        }
+        
+        /** Whether the model may call several tools in one answer. Off by default, as in llama.cpp */
+        public Builder parallelToolCalls(boolean value) {
+            this.parallelToolCalls = value;
+            return this;
+        }
+        
+        /** A JSON schema that the answer must match, or null for none */
+        public Builder jsonSchema(String value) {
+            this.jsonSchema = value == null || value.isEmpty() ? null : value;
+            return this;
+        }
+        
+        /**
+         * Whether the parser puts the model's reasoning apart from its answer. On by default, as in llama-server.
+         * Off, the reasoning stays in the content
+         */
+        public Builder extractReasoning(boolean value) {
+            this.extractReasoning = value;
+            return this;
+        }
+        
+        /** Whether the model goes on with the last message instead of writing a new one. {@link Continuation#NONE} by default */
+        public Builder continuation(Continuation value) {
+            this.continuation = Objects.requireNonNull(value);
+            return this;
+        }
+        
+        /**
+         * Whether a tool choice other than {@link ToolChoice#AUTO} is also told to the model, at the end of the last user
+         * message. On by default, as in llama.cpp
+         */
+        public Builder promptHints(boolean value) {
+            this.promptHints = value;
             return this;
         }
         
