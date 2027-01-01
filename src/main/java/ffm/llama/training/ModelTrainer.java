@@ -55,8 +55,13 @@ public final class ModelTrainer {
      * @return One result for each epoch
      * @throws IllegalArgumentException if the text is too short, or the model has nothing that can be trained
      * @throws IllegalStateException    if the model was loaded with mmap
+     * @throws UnsupportedOperationException if the loaded llama.cpp build is older than b11320
      */
     public static List<EpochResult> train(LlamaModel model, int[] tokens, TrainingConfig config) {
+        // Older builds stop the program while building the training graph. llama_process came with b11320
+        if (!LlamaBindings.has("llama_process")) {
+            throw new UnsupportedOperationException("Training needs llama.cpp b11320 or newer");
+        }
         if (model.getLoadMode() != LoadMode.NONE) {
             throw new IllegalStateException("Load the model with useMmap(false) to train it, so that its weights can be changed");
         }

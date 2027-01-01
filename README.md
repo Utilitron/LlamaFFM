@@ -317,7 +317,7 @@ ModelQuantizer.quantize(Path.of("model-f16.gguf"), Path.of("model-iq3.gguf"), co
 
 ### Training (1.1.0)
 
-Fine-tune a model on your own text, so that it continues texts like it. llama.cpp marks this as experimental. It trains only 32-bit float weights, which in a quantized model are just the few norm weights, so first make an F32 copy, and load it with `useMmap(false)`:
+Fine-tune a model on your own text, so that it continues texts like it. llama.cpp marks this as experimental. It needs llama.cpp b11320 or newer, and trains only 32-bit float weights, which in a quantized model are just the few norm weights, so first make an F32 copy, and load it with `useMmap(false)`:
 
 ```java
 ModelQuantizer.quantize(Path.of("model-f16.gguf"), Path.of("model-f32.gguf"), ModelFileType.F32);

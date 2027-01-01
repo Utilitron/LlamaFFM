@@ -31,7 +31,7 @@ class ModelTrainerIT extends IntegrationTestBase {
     }
     
     private static boolean supported() {
-        return LlamaBindings.has("llama_opt_init") && LlamaBindings.has("llama_model_init_from_user");
+        return LlamaBindings.has("llama_process") && LlamaBindings.has("llama_model_init_from_user");
     }
     
     @Test
@@ -76,6 +76,15 @@ class ModelTrainerIT extends IntegrationTestBase {
         
         // An exception in the initializer must not stop the program
         assertThrows(RuntimeException.class, () -> LlamaModel.withNewWeights(input, (name, shape) -> new float[1], WRITABLE).close());
+    }
+    
+    @Test
+    @DisplayName("Should refuse to train with builds that would stop the program")
+    void shouldRefuseOldBuilds() {
+        Assumptions.assumeFalse(LlamaBindings.has("llama_process"));
+        try (LlamaModel model = new LlamaModel(input.toString(), WRITABLE)) {
+            assertThrows(UnsupportedOperationException.class, () -> ModelTrainer.train(model, TEXT, config().build()));
+        }
     }
     
     @Test
