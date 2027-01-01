@@ -102,7 +102,21 @@ mvn clean install
 
 ## Getting llama.cpp
 
-**Use build b13741** (commit 96585a55b). LlamaFFM 1.0.0 works with this build only, and refuses others at startup. The next version, 1.1.0, also takes [your own build](#using-your-own-build-110).
+Bring your own llama.cpp build. **LlamaFFM 1.1.0, now on `main`, works with any build from b10398 (August 2026) on**, see [Using Your Own Build](#using-your-own-build-110). The released 1.0.0 is stricter: it works with build b13741 only, and refuses others at startup.
+
+### Using Your Own Build (1.1.0)
+
+Set `LLAMA_LIB_PATH` to the llama library of any build from **b10398** (August 2026) on, whether you compiled it or downloaded it:
+
+```bash
+export LLAMA_LIB_PATH=/path/to/llama.cpp/build/bin/libllama.so
+```
+
+Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since b13876. LlamaFFM then reads the new structs from that build's `llama.h`, which it finds by itself in llama.cpp's source tree or installation. Elsewhere, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build.
+
+If nothing fits the library, LlamaFFM refuses to start and says why. If your build lacks something, only that setting or function fails, with an `UnsupportedOperationException` that names it. `LlamaBindings.has("llama_...")` tells whether the library has a function.
+
+### For LlamaFFM 1.0.0: Build b13741
 
 [llama.cpp's b13741 release](https://github.com/ggml-org/llama.cpp/releases/tag/b13741) has prebuilt libraries:
 
@@ -125,21 +139,6 @@ Tell LlamaFFM where the library is in one of two ways:
 With the prebuilt libraries, also start Java in the library's directory. If you [build llama.cpp yourself](https://github.com/ggml-org/llama.cpp/blob/b13741/docs/build.md) with shared libraries, its backends are linked in by default and any working directory is fine.
 
 To use a GPU, take a build for it and set `gpuLayers(99)` in `ModelConfig`.
-
-### Using Your Own Build (1.1.0)
-
-Set `LLAMA_LIB_PATH` to the llama library of any build from **b10398** (August 2026) on, whether you compiled it or downloaded it:
-
-```bash
-export LLAMA_LIB_PATH=/path/to/llama.cpp/build/bin/libllama.so
-```
-
-llama.cpp changes its parameter structs between builds, so LlamaFFM finds out which ones your library has:
-
-- It knows the structs of the builds from b10398 to b13876.
-- For any other build, such as a newer one or your own fork, it reads them from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, set `LLAMA_HEADER_PATH` to a copy of `include/llama.h` from the same build.
-
-If nothing fits the library, LlamaFFM refuses to start and says why. If your build lacks something, only that setting or function fails, with an `UnsupportedOperationException` that names it. `LlamaBindings.has("llama_...")` tells whether the library has a function.
 
 ---
 
@@ -446,7 +445,7 @@ Send the tool's answer back with `Message.assistant("", result.message().toolCal
 
 ### Images and Audio (1.1.0)
 
-Models that see or hear come with a second file, the projector, usually named `mmproj-*.gguf`. It needs llama.cpp's `libmtmd`, which the LlamaFFM jar includes. With your own build, it is found next to the llama library, or set `LLAMA_MTMD_PATH`. Builds from b10660 on work.
+Models that see or hear come with a second file, the projector, usually named `mmproj-*.gguf`. It needs llama.cpp's `libmtmd`, which LlamaFFM finds next to the llama library, or set `LLAMA_MTMD_PATH`. Builds from b10660 on work.
 
 ```java
 try (MultimodalProjector projector = new MultimodalProjector(model, "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf");
