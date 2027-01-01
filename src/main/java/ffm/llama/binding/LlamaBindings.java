@@ -937,7 +937,7 @@ public class LlamaBindings {
      * Bind a function of llama.cpp. If the loaded library lacks it, or its llama.h declares it differently,
      * calling the handle throws an {@link UnsupportedOperationException} that says so.
      */
-    private static MethodHandle bind(String function, FunctionDescriptor descriptor) {
+    static MethodHandle bind(String function, FunctionDescriptor descriptor) {
         Optional<MemorySegment> address = lookup.find(function);
         String problem = address.isEmpty()
                 ? "The loaded llama.cpp build has no " + function
@@ -968,7 +968,7 @@ public class LlamaBindings {
         return struct.memberLayouts().stream().anyMatch(member -> member.name().equals(Optional.of(name)));
     }
     
-    private static VarHandle modelField(String name, ValueLayout type) {
+    static VarHandle modelField(String name, ValueLayout type) {
         return field(MODEL_PARAMS_LAYOUT, name, type);
     }
     

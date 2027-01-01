@@ -1,7 +1,9 @@
 package ffm.llama.model;
 
+import ffm.llama.binding.BackendBindings;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.config.ModelConfig;
+import ffm.llama.enums.DeviceType;
 import ffm.llama.enums.LazyMode;
 import ffm.llama.enums.LoadMode;
 import ffm.llama.sampling.LlamaSampler;
@@ -19,6 +21,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -62,14 +65,24 @@ public class LlamaModel implements AutoCloseable {
      * @param modelConfig Model configuration (null = auto-detect and use defaults)
      */
     public LlamaModel(String path, ModelConfig modelConfig) {
+        this(List.of(path), modelConfig);
+    }
+    
+    /**
+     * Load a model that is split into several files. Only needed when their names do not follow llama.cpp's
+     * pattern, such as {@code name-00001-of-00003.gguf}: for those, the path of the first file is enough.
+     *
+     * @param paths       Paths to all parts, in order
+     * @param modelConfig Model configuration (null = auto-detect and use defaults)
+     */
+    public LlamaModel(List<String> paths, ModelConfig modelConfig) {
+        if (paths.isEmpty()) throw new IllegalArgumentException("No model file given");
+        String path = paths.getFirst();
         this.modelPath = path;
         // Shared, so that the model can be closed from another thread, such as a shutdown hook
         this.modelArena = Arena.ofShared();
         
         try {
-            // Allocate path string in model's arena
-            MemorySegment cPath = modelArena.allocateFrom(path);
-            
             // Create model parameters struct
             MemorySegment modelParams = modelArena.allocate(LlamaBindings.MODEL_PARAMS_LAYOUT);
             
@@ -83,10 +96,19 @@ public class LlamaModel implements AutoCloseable {
             applyModelConfigToModelParams(modelParams, this.modelConfig);
             
             // Load the model
-            MemorySegment rawPtr = (MemorySegment) LlamaBindings.llama_model_load_from_file.invoke(cPath, modelParams);
+            MemorySegment rawPtr;
+            if (paths.size() == 1) {
+                rawPtr = (MemorySegment) LlamaBindings.llama_model_load_from_file.invoke(modelArena.allocateFrom(path), modelParams);
+            } else {
+                MemorySegment cPaths = modelArena.allocate(ValueLayout.ADDRESS, paths.size());
+                for (int i = 0; i < paths.size(); i++) {
+                    cPaths.setAtIndex(ValueLayout.ADDRESS, i, modelArena.allocateFrom(paths.get(i)));
+                }
+                rawPtr = (MemorySegment) BackendBindings.llama_model_load_from_splits.invoke(cPaths, (long) paths.size(), modelParams);
+            }
             
             if (rawPtr.equals(MemorySegment.NULL)) {
-                throw new RuntimeException("Failed to load model: " + path);
+                throw new RuntimeException("Failed to load model: " + path + ". LlamaBindings.enableLogging() shows the reason");
             }
             
             this.modelPtr = NativeMemoryUtils.asOpaqueHandle(rawPtr);
@@ -102,7 +124,9 @@ public class LlamaModel implements AutoCloseable {
                 this.nEmbd = (int) LlamaBindings.llama_model_n_embd.invoke(modelPtr);
                 this.nLayer = (int) LlamaBindings.llama_model_n_layer.invoke(modelPtr);
                 this.nParams = (long) LlamaBindings.llama_model_n_params.invoke(modelPtr);
-                this.modelSizeBytes = Files.size(Path.of(modelPath));
+                long size = 0;
+                for (String part : paths) size += Files.size(Path.of(part));
+                this.modelSizeBytes = size;
             } catch (Throwable t) {
                 // Free the model that was already loaded
                 try {
@@ -147,20 +171,63 @@ public class LlamaModel implements AutoCloseable {
                 LlamaBindings.MODEL_PROGRESS_CALLBACK.set(modelParams, 0L, LlamaBindings.progressCallback(config.getLoadProgress(), modelArena));
             }
             
-            // Keep MoE experts in RAM
+            applyDevices(modelParams, config);
+            
+            // Place chosen tensors, then keep MoE experts in RAM. The first match counts
+            Map<String, String> placement = new LinkedHashMap<>(config.getTensorPlacement());
             String expertPattern = cpuExpertPattern(config);
-            if (expertPattern != null) {
-                // Zeroed, so the second element ends the list
-                MemorySegment overrides = modelArena.allocate(LlamaBindings.TENSOR_BUFT_OVERRIDE_LAYOUT, 2);
-                LlamaBindings.TENSOR_BUFT_OVERRIDE_PATTERN.set(overrides, 0L, modelArena.allocateFrom(expertPattern));
-                LlamaBindings.TENSOR_BUFT_OVERRIDE_BUFT.set(overrides, 0L, LlamaBindings.cpuBufferType());
+            if (expertPattern != null) placement.putIfAbsent(expertPattern, "CPU");
+            if (!placement.isEmpty()) {
+                // Zeroed, so the last element ends the list
+                long size = LlamaBindings.TENSOR_BUFT_OVERRIDE_LAYOUT.byteSize();
+                MemorySegment overrides = modelArena.allocate(LlamaBindings.TENSOR_BUFT_OVERRIDE_LAYOUT, placement.size() + 1);
+                long offset = 0;
+                for (Map.Entry<String, String> entry : placement.entrySet()) {
+                    LlamaBindings.TENSOR_BUFT_OVERRIDE_PATTERN.set(overrides, offset, modelArena.allocateFrom(entry.getKey()));
+                    LlamaBindings.TENSOR_BUFT_OVERRIDE_BUFT.set(overrides, offset, bufferType(entry.getValue()));
+                    offset += size;
+                }
                 LlamaBindings.MODEL_TENSOR_BUFT_OVERRIDES.set(modelParams, 0L, overrides);
             }
             
-        } catch (UnsupportedOperationException e) {
+        } catch (UnsupportedOperationException | IllegalArgumentException e) {
             throw e;
         } catch (Throwable t) {
             throw new RuntimeException("Failed to apply model config to model params", t);
+        }
+    }
+    
+    private static MemorySegment bufferType(String device) throws Throwable {
+        return device.equalsIgnoreCase("CPU") ? LlamaBindings.cpuBufferType()
+                : (MemorySegment) BackendBindings.ggml_backend_dev_buffer_type.invoke(ComputeDevice.handle(device));
+    }
+    
+    private void applyDevices(MemorySegment modelParams, ModelConfig config) throws Throwable {
+        if (config.getDevices() != null) {
+            // Zeroed, so the last element ends the list
+            MemorySegment devices = modelArena.allocate(ValueLayout.ADDRESS, config.getDevices().size() + 1);
+            int i = 0;
+            for (String name : config.getDevices()) {
+                MemorySegment device = ComputeDevice.handle(name);
+                if (ComputeDevice.typeOf(device) == DeviceType.CPU) {
+                    throw new IllegalArgumentException("devices only takes GPUs. Use gpuLayers or tensorPlacement to keep weights on the CPU");
+                }
+                devices.setAtIndex(ValueLayout.ADDRESS, i++, device);
+            }
+            BackendBindings.MODEL_DEVICES.set(modelParams, 0L, devices);
+        }
+        if (config.getSplitMode() != null) {
+            BackendBindings.MODEL_SPLIT_MODE.set(modelParams, 0L, config.getSplitMode().getValue());
+        }
+        BackendBindings.MODEL_MAIN_GPU.set(modelParams, 0L, config.getMainGpu());
+        List<Float> shares = config.getTensorSplit();
+        if (!shares.isEmpty()) {
+            // llama.cpp reads one share for each possible device
+            int maxDevices = Math.toIntExact((long) LlamaBindings.llama_max_devices.invoke());
+            if (shares.size() > maxDevices) throw new IllegalArgumentException("tensorSplit has more than " + maxDevices + " shares");
+            MemorySegment split = modelArena.allocate(ValueLayout.JAVA_FLOAT, maxDevices);
+            for (int i = 0; i < shares.size(); i++) split.setAtIndex(ValueLayout.JAVA_FLOAT, i, shares.get(i));
+            BackendBindings.MODEL_TENSOR_SPLIT.set(modelParams, 0L, split);
         }
     }
     

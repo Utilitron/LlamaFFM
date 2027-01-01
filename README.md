@@ -184,6 +184,26 @@ String model = llm.loadModel("/path/to/model.gguf", config);
 | KV cache | `maxSequences`, `unifiedKvCache`, `fullSlidingWindowCache`, `kvOffloadDirectory` (experimental) |
 | Embeddings | `poolingType`, `attentionType` |
 | Computation | `autoFlashAttention`, `offloadOperations`, `bf16Activations` (experimental) |
+| Several GPUs | `devices`, `splitMode`, `tensorSplit`, `mainGpu`, `tensorPlacement` |
+| CPU cores | `threadPlacement` |
+
+### Choosing GPUs (1.1.0)
+
+`ComputeDevice.list()` names the devices that llama.cpp can use, with their free memory. Give those names to `devices`:
+
+```java
+ModelConfig config = ModelConfig.Builder.create()
+    .gpuLayers(99)
+    .devices("CUDA0", "CUDA1")
+    .tensorSplit(3, 1)                              // Three quarters on the first GPU
+    .tensorPlacement(Map.of("ffn_.*_exps", "CPU"))  // Tensors whose name matches stay in RAM
+    .build();
+```
+
+- `devices()` without names keeps the model off the GPU.
+- `ComputeDevice.addRemote("192.168.1.20:50052")` adds the GPUs of another machine that runs llama.cpp's `rpc-server`. The connection has no encryption or password, so only use it in a network you trust.
+- On a server with several CPUs, call `BackendBindings.initNuma(NumaStrategy.DISTRIBUTE)` before loading a model.
+- For a split model whose file names don't follow llama.cpp's pattern, pass the list of files to `LlamaModel`.
 
 ### Running MoE Models Larger than the GPU (1.1.0)
 
