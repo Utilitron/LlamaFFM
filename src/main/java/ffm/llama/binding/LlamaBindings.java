@@ -355,6 +355,8 @@ public class LlamaBindings {
     public static final MethodHandle llama_model_is_diffusion;
     public static final MethodHandle llama_model_rope_freq_scale_train;
     public static final MethodHandle llama_model_meta_val_str;
+    public static final MethodHandle llama_model_meta_arr_n;
+    public static final MethodHandle llama_model_meta_arr_str;
     public static final MethodHandle llama_model_meta_key_by_index;
     public static final MethodHandle llama_model_meta_val_str_by_index;
     public static final MethodHandle llama_ftype_name;
@@ -863,6 +865,14 @@ public class LlamaBindings {
             
             llama_model_meta_val_str = bind("llama_model_meta_val_str",
                     FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG)
+            );
+            
+            llama_model_meta_arr_n = bind("llama_model_meta_arr_n",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_meta_arr_str = bind("llama_model_meta_arr_str",
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
             );
             
             llama_model_meta_key_by_index = bind("llama_model_meta_key_by_index",

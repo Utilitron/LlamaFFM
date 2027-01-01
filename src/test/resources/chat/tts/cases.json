@@ -1,0 +1,193 @@
+{
+  "Zyphra-ZONOS3-Mini-tts.jinja": [
+    {
+      "language": "en",
+      "text": "I have 3 cats and 21 dogs.",
+      "expected": "I have three cats and twenty-one dogs."
+    },
+    {
+      "language": "en",
+      "text": "1,234,567 people, 1,2345 and 12345",
+      "expected": "one million two hundred thirty-four thousand five hundred sixty-seven people, one,two thousand three hundred forty-five and twelve thousand three hundred forty-five"
+    },
+    {
+      "language": "en",
+      "text": "$1, $0.99, $5.32 and $2.5 billion",
+      "expected": "one dollar, ninety-nine cents, five dollars and thirty-two cents and two point five billion dollars"
+    },
+    {
+      "language": "en",
+      "text": "€20 and £3.50",
+      "expected": "twenty euros and three pounds and fifty pence"
+    },
+    {
+      "language": "en",
+      "text": "3.5% then 10%",
+      "expected": "three point five percent then ten percent"
+    },
+    {
+      "language": "en",
+      "text": "1st, 22nd, 103rd, 12th",
+      "expected": "first, twenty-second, one hundred third, twelfth"
+    },
+    {
+      "language": "en",
+      "text": "in 1990, since 1905, by 2005, in 2000, from 1900, the 1990s, 1234 people",
+      "expected": "in nineteen ninety, since nineteen oh five, by two thousand five, in two thousand, from nineteen hundred, the nineteen nineties, one thousand two hundred thirty-four people"
+    },
+    {
+      "language": "en",
+      "text": "at 3:30, 10:05 or 7:00, not 25:00",
+      "expected": "at three thirty, ten oh five or seven o'clock, not twenty-five:zero zero"
+    },
+    {
+      "language": "en",
+      "text": "pi is 3.14, it hit -5 today, range 10-20",
+      "expected": "pi is three point one four, it hit minus five today, range ten-twenty"
+    },
+    {
+      "language": "en",
+      "text": "agent 007 ran 5km with an mp3",
+      "expected": "agent zero zero seven ran five km with an mp three"
+    },
+    {
+      "language": "en",
+      "text": "café 42.",
+      "expected": "café forty-two."
+    },
+    {
+      "language": "",
+      "text": "no language 42",
+      "expected": "no language forty-two"
+    },
+    {
+      "language": "en",
+      "text": "no digits here",
+      "expected": "no digits here"
+    },
+    {
+      "language": "ko",
+      "text": "3개",
+      "expected": "3개"
+    },
+    {
+      "language": "fr_fr",
+      "text": "J'ai 21 chats, 71 chiens, 80 oiseaux et 91 souris.",
+      "expected": "J'ai vingt et un chats, soixante et onze chiens, quatre-vingts oiseaux et quatre-vingt-onze souris."
+    },
+    {
+      "language": "fr",
+      "text": "200 ans, 2 345 678 habitants et 80 000 euros.",
+      "expected": "deux cents ans, deux millions trois cent quarante-cinq mille six cent soixante-dix-huit habitants et quatre-vingt mille euros."
+    },
+    {
+      "language": "fr",
+      "text": "Ça coûte 5,32 €, hausse de 12,05 %.",
+      "expected": "Ça coûte cinq euros et trente-deux centimes, hausse de douze virgule zéro cinq pour cent."
+    },
+    {
+      "language": "fr",
+      "text": "Le 1er mai, la 1re fois, le 21e siècle, à 15h30, à 1h ou à 21:05, -5 degrés.",
+      "expected": "Le premier mai, la première fois, le vingt et unième siècle, à quinze heures trente, à une heure ou à vingt et une heures cinq, moins cinq degrés."
+    },
+    {
+      "language": "de",
+      "text": "21 Katzen, 101 Hunde, 1.234 Bücher, 1.000.000 Einwohner, im Jahr 1990.",
+      "expected": "einundzwanzig Katzen, einhunderteins Hunde, eintausendzweihundertvierunddreißig Bücher, eine Million Einwohner, im Jahr neunzehnhundertneunzig."
+    },
+    {
+      "language": "fr",
+      "text": "2 000 000 €, 3 000 000 $ et 2 500 000 €.",
+      "expected": "deux millions d'euros, trois millions de dollars et deux millions cinq cent mille euros."
+    },
+    {
+      "language": "es",
+      "text": "2.000.000 € y 1.000.000 $.",
+      "expected": "dos millones de euros y un millón de dólares."
+    },
+    {
+      "language": "de",
+      "text": "Im Jahr 1990 waren 1500 Leute da.",
+      "expected": "Im Jahr neunzehnhundertneunzig waren eintausendfünfhundert Leute da."
+    },
+    {
+      "language": "de",
+      "text": "5,32 € oder 1 €, plus 3,5 % um 15:30 Uhr, am 3.10.2024.",
+      "expected": "fünf Euro und zweiunddreißig Cent oder ein Euro, plus drei Komma fünf Prozent um fünfzehn Uhr dreißig, am drei zehn zweitausendvierundzwanzig."
+    },
+    {
+      "language": "es",
+      "text": "100, 101, 21.000 personas, 2.500.000 habitantes, 21 €, a las 1:00, el 3.º y la 2ª vez.",
+      "expected": "cien, ciento uno, veintiún mil personas, dos millones quinientos mil habitantes, veintiún euros, a las una en punto, el tercero y la segunda vez."
+    },
+    {
+      "language": "it",
+      "text": "21, 23, 28, 180, 3.003, 1.000.000 di euro, 5,32 €, all'1:00, l'11º e il 23º.",
+      "expected": "ventuno, ventitré, ventotto, centottanta, tremilatré, un milione di euro, cinque euro e trentadue centesimi, all'una, l'undicesimo e il ventitreesimo."
+    },
+    {
+      "language": "pt_br",
+      "text": "101, 1.200, 1.234, R$ 5,32, às 2:00, o 1º e a 2ª vez.",
+      "expected": "cento e um, mil e duzentos, mil duzentos e trinta e quatro, cinco reais e trinta e dois centavos, às duas horas, o primeiro e a segunda vez."
+    },
+    {
+      "language": "ja",
+      "text": "3個、1000円、10000人、123456789人、1.5キロ、30%、$5、午後3:30、-5度、2024年。",
+      "expected": "三個、千円、一万人、一億二千三百四十五万六千七百八十九人、一点五キロ、三十パーセント、五ドル、午後三時三十分、マイナス五度、二千二十四年。"
+    },
+    {
+      "language": "cmn",
+      "text": "10005人，115人，2000人，20000人，316，2:30，2002年，-5度，3.5%，$23。",
+      "expected": "一万零五人，一百一十五人，两千人，两万人，三百一十六，两点三十分，二零零二年，负五度，百分之三点五，二十三美元。"
+    }
+  ],
+  "MiniMaxAI-MiniMax-Music3-tts.jinja": [
+    {
+      "language": "",
+      "text": "[Tags]\nGenre: acoustic pop. BPM: 96.\nVocals: soft female lead.\n[Lyrics]\n[verse]\nMorning light\n[chorus]\nSoftly",
+      "expected": "<|im_start|><|caption_start|>Genre: acoustic pop. BPM: 96.\nVocals: soft female lead.<|caption_end|><|lyrics_start|>[start]\n[verse]\nMorning light\n[chorus]\nSoftly<|lyrics_end|><|im_end|><|audio_start|>"
+    },
+    {
+      "language": "",
+      "text": "[Tags]\n# Global Metadata\n- **bpm** is 92. *key* is E\n   ### h3 title\n---\n\n\n• dot item\n    indented four\n<|genre  Blues Rock|> and <|solo|>\n**a **b** c**\n[Lyrics]\n[Verse] I'm learning how\n  [Pre-Chorus] [Bass Quartet]  text dropped\nline one [Chorus] line two ^ next",
+      "expected": "<|im_start|><|caption_start|>Global Metadata\nbpm is 92. key is E\nh3 title\ndot item\nindented four\ngenre is Blues Rock and solo\na b c<|caption_end|><|lyrics_start|>[start]\n[verse]\n[pre-chorus]\n[bass quartet]\nline one\n[chorus]\nline two\nnext<|lyrics_end|><|im_end|><|audio_start|>"
+    }
+  ],
+  "gradium-Phonon-tts.jinja": [
+    {
+      "language": "ja",
+      "text": "天気が穏やかだったので、小さな船で島へ行きました。",
+      "expected": "天 気 が 穏 や か だ っ た の で 、 小 さ な 船 で 島 へ 行 き ま し た 。"
+    },
+    {
+      "language": "ja",
+      "text": "今日はとても良い天気ですね",
+      "expected": "今 日 は と て も 良 い 天 気 で す ね 。"
+    },
+    {
+      "language": "ja",
+      "text": "東京 タワーへ行こう！",
+      "expected": "東 京 タ ワ ー へ 行 こ う ！"
+    },
+    {
+      "language": "ja",
+      "text": "メールはABCに送ってください",
+      "expected": "メ ー ル は ABC に 送 っ て く だ さ い 。"
+    },
+    {
+      "language": "JA",
+      "text": "価格は2.5ドルとv1,500です",
+      "expected": "価 格 は 2.5 ド ル と v1,500 で す 。"
+    },
+    {
+      "language": "",
+      "text": "今日は",
+      "expected": "今日は"
+    },
+    {
+      "language": "en",
+      "text": "Hello there, 2.5 cats.",
+      "expected": "Hello there, 2.5 cats."
+    }
+  ]
+}

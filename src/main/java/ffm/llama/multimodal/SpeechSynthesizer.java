@@ -4,7 +4,7 @@ import ffm.llama.binding.LlamaBindings;
 import ffm.llama.binding.MtmdBindings;
 import ffm.llama.context.LlamaContext;
 import ffm.llama.jinja.Template;
-import ffm.llama.jinja.TemplateException;
+import ffm.llama.jinja.TtsNorm;
 import ffm.llama.model.LlamaModel;
 import ffm.llama.model.SpecialTokens;
 import ffm.llama.sampling.LlamaSampler;
@@ -14,7 +14,9 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SegmentAllocator;
 import java.lang.foreign.ValueLayout;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -57,6 +59,7 @@ public final class SpeechSynthesizer implements AutoCloseable {
     private final LlamaSampler.SamplerConfig sampling;
     private final MemorySegment handle;
     private final Info info;
+    private volatile TtsNorm.Functions functions;
     
     /** With the sampling that the model file recommends for the text model */
     public SpeechSynthesizer(MultimodalProjector projector, LlamaContext context) {
@@ -116,26 +119,81 @@ public final class SpeechSynthesizer implements AutoCloseable {
     
     /**
      * The prompt for the text to speak, from the model's {@code tts} chat template as llama.cpp renders it, or the text
-     * itself if the model has none
-     *
-     * @throws UnsupportedOperationException if the template needs llama.cpp's text normalization, which LlamaFFM does not have yet
+     * itself if the model has none. The template gets llama.cpp's text normalization functions and the model's
+     * dictionaries; {@code tts_g2p} has no pronunciations here, so use {@link #prompt(String, String, String)} for a
+     * model whose projector has a letter-to-sound model.
      */
     public static String prompt(LlamaModel model, String text, String language, String voice) {
+        return prompt(model, text, language, voice, new TtsNorm.Functions(dictionaries(model), null));
+    }
+    
+    /** The prompt for the text to speak, with the pronunciations of this projector's letter-to-sound model */
+    public String prompt(String text, String language, String voice) {
+        return prompt(model, text, language, voice, functions());
+    }
+    
+    private static String prompt(LlamaModel model, String text, String language, String voice, TtsNorm.Functions functions) {
         String source = model.getChatTemplate("tts");
         if (source == null || source.isEmpty()) return text;
         SpecialTokens special = model.getSpecialTokens();
         String bos = special.bos() >= 0 ? model.tokenToString(special.bos()) : "";
-        try {
-            return Template.parse(source).render(Map.of(
-                    "bos_token", bos,
-                    "messages", List.of(Map.of("role", "user", "content", text)),
-                    "language", language == null ? "" : language,
-                    "voice", voice == null ? "" : voice));
-        } catch (TemplateException e) {
-            if (source.contains("tts_norm") || source.contains("tts_dict") || source.contains("tts_g2p")) {
-                throw new UnsupportedOperationException("This model's speech template needs llama.cpp's text normalization, which LlamaFFM does not have yet", e);
+        String eos = special.eos() >= 0 ? model.tokenToString(special.eos()) : "";
+        Template.Variables variables = new Template.Variables()
+                .speech(functions)
+                .trusted("messages", List.of(Map.of("role", "user", "content", text)))
+                .trusted("language", language == null ? "" : language)
+                .trusted("voice", voice == null ? "" : voice)
+                .trusted("bos_token", bos)
+                .trusted("eos_token", eos);
+        StringBuilder out = new StringBuilder();
+        for (Template.Part part : Template.parse(source).renderParts(variables, ZonedDateTime.now())) out.append(part.text());
+        return out.toString();
+    }
+    
+    /**
+     * The model's dictionaries for a speech template's {@code tts_dict}, listed by name in {@code tokenizer.tts_dicts}.
+     * A dictionary without a value for each key is left out, as llama.cpp does
+     */
+    public static Map<String, TtsNorm.Dictionary> dictionaries(LlamaModel model) {
+        List<String> names = model.getMetadataList("tokenizer.tts_dicts");
+        if (names == null) return Map.of();
+        Map<String, TtsNorm.Dictionary> out = new LinkedHashMap<>();
+        for (String name : names) {
+            List<String> keys = model.getMetadataList("tokenizer.tts_dict." + name + ".keys");
+            List<String> values = model.getMetadataList("tokenizer.tts_dict." + name + ".values");
+            if (keys == null || values == null || keys.size() != values.size()) continue;
+            out.put(name, new TtsNorm.Dictionary(keys, values));
+        }
+        return out;
+    }
+    
+    private TtsNorm.Functions functions() {
+        TtsNorm.Functions f = functions;
+        if (f == null) functions = f = new TtsNorm.Functions(dictionaries(model), this::pronounce);
+        return f;
+    }
+    
+    /**
+     * The pronunciation of a word by the projector's letter-to-sound model, as phonemes separated by spaces in the
+     * model's notation, or an empty string if it has none
+     */
+    public String pronounce(String word) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment nativeWord = arena.allocateFrom(word);
+            long size = 256;
+            while (true) {
+                MemorySegment buffer = arena.allocate(size);
+                int n = (int) MtmdBindings.mtmd_gen_audio_g2p.invokeExact(projector.ptr(), nativeWord, buffer, size);
+                if (n >= 0) return n == 0 ? "" : buffer.getString(0);
+                if (size >= 1 << 20) return "";
+                size *= 4;
             }
+        } catch (UnsupportedOperationException e) {
+            return "";
+        } catch (RuntimeException e) {
             throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
         }
     }
     
@@ -168,7 +226,7 @@ public final class SpeechSynthesizer implements AutoCloseable {
                 voice = (MemorySegment) MtmdBindings.mtmd_gen_audio_get_voice.invokeExact(projector.ptr(), arena.allocateFrom(voiceName));
                 if (voice.equals(MemorySegment.NULL)) throw new IllegalArgumentException("No voice \"" + voiceName + "\"; the model has " + info.voices());
             }
-            String prompt = prompt(model, text, options.language(), voiceName);
+            String prompt = prompt(text, options.language(), voiceName);
             
             MtmdBindings.mtmd_helper_gen_audio_reset.invokeExact(handle);
             context.setEmbeddings(true);

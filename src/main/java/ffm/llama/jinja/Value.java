@@ -135,7 +135,7 @@ abstract class Value {
         if (value instanceof Value v) return v;
         if (value instanceof Boolean b) return of(b);
         if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte) return of(((Number) value).longValue());
-        if (value instanceof java.math.BigInteger big) return of(big.longValue());
+        if (value instanceof java.math.BigInteger big) return big.bitLength() < 64 ? of(big.longValue()) : of(big.doubleValue());
         if (value instanceof Number n) return of(n.doubleValue());
         if (value instanceof CharSequence s) return new StrValue(new JString(s.toString(), mark));
         if (depth >= Template.RECURSION_LIMIT) throw new TemplateException("JSON is nested more than " + Template.RECURSION_LIMIT + " levels deep");
