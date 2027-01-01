@@ -294,7 +294,7 @@ public final class MtmdBindings {
     public static final StructLayout LOGIT_BIAS = MemoryLayout.structLayout(JAVA_INT.withName("token"), JAVA_FLOAT.withName("bias"))
             .withName("llama_logit_bias");
     
-    // Live audio input, from b13741
+    // Live audio input, from b12347
     /** Why LlamaFFM cannot use live audio with the loaded libmtmd, whose struct differs, or null */
     public static final String LIVE_AUDIO_PROBLEM = structProblem("mtmd_audio_stream_params_default", AUDIO_STREAM_PARAMS, "live audio");
     public static final MethodHandle mtmd_support_audio_stream = bind("mtmd_support_audio_stream", FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS), LIVE_AUDIO_PROBLEM);
@@ -390,7 +390,7 @@ public final class MtmdBindings {
         throw new UnsupportedOperationException(problem);
     }
     
-    // Speech output, from b13741: llama.cpp's audio generation helper
+    // Speech output, from b13576 as LlamaFFM knows it: llama.cpp's audio generation helper
     
     /** mtmd_gen_audio_info */
     public static final StructLayout GEN_AUDIO_INFO = MemoryLayout.structLayout(

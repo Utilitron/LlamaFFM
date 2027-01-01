@@ -710,6 +710,9 @@ public class ModelConfig {
         /**
          * Convert weights on the CPU to a layout that computes faster. This turns off memory mapping for those
          * weights.
+         * <p>
+         * On Windows, llama.cpp builds before b13800 corrupt the heap when they free weights repacked for AMX, and
+         * the program crashes when the model is closed. Turn this off there if the CPU has AMX.
          */
         public Builder repackWeights(boolean repackWeights) {
             this.repackWeights = repackWeights;
