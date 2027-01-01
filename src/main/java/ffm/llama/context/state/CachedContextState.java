@@ -52,7 +52,9 @@ public record CachedContextState(
                 || this.config.isUnifiedKvCache() != config.isUnifiedKvCache()
                 || this.config.isFullSlidingWindowCache() != config.isFullSlidingWindowCache()
                 || !Objects.equals(this.config.getRopeScaling(), config.getRopeScaling())
-                || !this.config.getMetadataOverrides().equals(config.getMetadataOverrides())) {
+                || !this.config.getMetadataOverrides().equals(config.getMetadataOverrides())
+                || !this.config.getLoraAdapters().equals(config.getLoraAdapters())
+                || !this.config.getControlVectors().equals(config.getControlVectors())) {
             return false;
         }
         

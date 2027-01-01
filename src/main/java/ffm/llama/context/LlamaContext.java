@@ -1,6 +1,7 @@
 package ffm.llama.context;
 
 import ffm.llama.batch.BatchDecoder;
+import ffm.llama.binding.AdapterBindings;
 import ffm.llama.binding.BackendBindings;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.cache.KvCacheManager;
@@ -10,11 +11,16 @@ import ffm.llama.batch.LlamaBatch;
 import ffm.llama.context.state.ContextStateIO;
 import ffm.llama.enums.FlashAttentionType;
 import ffm.llama.enums.KVCacheType;
+import ffm.llama.model.ControlVector;
 import ffm.llama.model.LlamaModel;
+import ffm.llama.model.LoraAdapter;
 import ffm.llama.utils.PerformanceMonitor;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.file.Path;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -101,16 +107,24 @@ public class LlamaContext implements AutoCloseable {
             this.contextStateIO = new ContextStateIO(ctx);
             this.performanceMonitor = new PerformanceMonitor(ctx);
             
-            if (this.modelConfig.getThreadPlacement() != null) {
-                try {
+            try {
+                setLoraAdapters(model.getConfiguredLoraAdapters());
+                ControlVector vector = null;
+                for (Map.Entry<Path, Float> file : this.modelConfig.getControlVectors().entrySet()) {
+                    ControlVector part = ControlVector.load(file.getKey()).times(file.getValue());
+                    vector = vector == null ? part : vector.plus(part);
+                }
+                if (vector != null) setControlVector(vector);
+                
+                if (this.modelConfig.getThreadPlacement() != null) {
                     int threads = Math.max(this.modelConfig.getCpuThreads(), this.modelConfig.getBatchThreads());
                     this.threadPool = BackendBindings.newThreadPool(this.modelConfig.getThreadPlacement(), threads);
                     BackendBindings.llama_attach_threadpool.invoke(ctx, threadPool, threadPool);
-                } catch (Throwable t) {
-                    LlamaBindings.llama_free.invoke(ctx);
-                    if (threadPool != null) BackendBindings.freeThreadPool(threadPool);
-                    throw t;
                 }
+            } catch (Throwable t) {
+                LlamaBindings.llama_free.invoke(ctx);
+                if (threadPool != null) BackendBindings.freeThreadPool(threadPool);
+                throw t;
             }
             
         } catch (Throwable t) {
@@ -227,6 +241,69 @@ public class LlamaContext implements AutoCloseable {
         if (loadedWith.getGpuLayers() == 0 || !(loadedWith.isCpuMoe() || loadedWith.getCpuMoeLayers() > 0 || !loadedWith.getTensorPlacement().isEmpty())) {
             throw new IllegalArgumentException("moeCacheMiB needs a model loaded with gpuLayers and with cpuMoe, cpuMoeLayers or tensorPlacement: "
                     + "the cache holds experts of GPU layers that are kept in RAM");
+        }
+    }
+    
+    /**
+     * Use these LoRA adapters, each with its strength, in place of the current ones. An empty map switches all off.
+     * Text already in the KV cache keeps the influence of the old adapters, so clear the cache if that matters.
+     */
+    public void setLoraAdapters(Map<LoraAdapter, Float> adapters) {
+        ensureNotClosed();
+        for (Map.Entry<LoraAdapter, Float> adapter : adapters.entrySet()) {
+            if (adapter.getKey().getModel() != model) throw new IllegalArgumentException(adapter.getKey() + " belongs to another model");
+            if (!Float.isFinite(adapter.getValue())) throw new IllegalArgumentException("Invalid strength: " + adapter.getValue());
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment pointers = arena.allocate(ValueLayout.ADDRESS, Math.max(1, adapters.size()));
+            MemorySegment scales = arena.allocate(ValueLayout.JAVA_FLOAT, Math.max(1, adapters.size()));
+            int i = 0;
+            for (Map.Entry<LoraAdapter, Float> adapter : adapters.entrySet()) {
+                pointers.setAtIndex(ValueLayout.ADDRESS, i, adapter.getKey().ptr());
+                scales.setAtIndex(ValueLayout.JAVA_FLOAT, i++, adapter.getValue());
+            }
+            if ((int) AdapterBindings.llama_set_adapters_lora.invoke(ctx, pointers, (long) adapters.size(), scales) != 0) {
+                throw new RuntimeException("llama.cpp rejected the LoRA adapters");
+            }
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to set LoRA adapters", t);
+        }
+    }
+    
+    /**
+     * Steer all layers with this control vector in place of the current one. Null switches it off.
+     * Text already in the KV cache keeps the influence of the old one, so clear the cache if that matters.
+     */
+    public void setControlVector(ControlVector vector) {
+        setControlVector(vector, 1, model.getLayerCount());
+    }
+    
+    /**
+     * Steer the layers from {@code firstLayer} to {@code lastLayer}, both included and counted from 1.
+     */
+    public void setControlVector(ControlVector vector, int firstLayer, int lastLayer) {
+        ensureNotClosed();
+        int layers = model.getLayerCount();
+        if (vector != null) {
+            if (vector.getEmbeddingSize() != model.getEmbeddingSize() || vector.getLastLayer() > layers) {
+                throw new IllegalArgumentException("The control vector was made for another model");
+            }
+            if (firstLayer < 1 || lastLayer < firstLayer || lastLayer > layers) {
+                throw new IllegalArgumentException("Invalid layers: " + firstLayer + " to " + lastLayer);
+            }
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            // Always all layers, since llama.cpp keeps the old values of layers that are left out
+            MemorySegment data = vector == null ? MemorySegment.NULL : arena.allocateFrom(ValueLayout.JAVA_FLOAT, vector.toArray(layers));
+            if ((int) AdapterBindings.llama_set_adapter_cvec.invoke(ctx, data, data.byteSize() / 4, model.getEmbeddingSize(), firstLayer, lastLayer) != 0) {
+                throw new RuntimeException("llama.cpp rejected the control vector");
+            }
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to set the control vector", t);
         }
     }
     

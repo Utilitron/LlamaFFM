@@ -1,5 +1,6 @@
 package ffm.llama.model;
 
+import ffm.llama.binding.AdapterBindings;
 import ffm.llama.binding.BackendBindings;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.config.ModelConfig;
@@ -21,6 +22,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +43,7 @@ public class LlamaModel implements AutoCloseable {
     private final String modelPath;
     private final ModelConfig modelConfig;
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final Map<LoraAdapter, Float> configuredLoraAdapters = new LinkedHashMap<>();
 
     // Model metadata (cached after loading)
     private final int nVocab;
@@ -127,6 +130,10 @@ public class LlamaModel implements AutoCloseable {
                 long size = 0;
                 for (String part : paths) size += Files.size(Path.of(part));
                 this.modelSizeBytes = size;
+                
+                for (Map.Entry<Path, Float> lora : this.modelConfig.getLoraAdapters().entrySet()) {
+                    configuredLoraAdapters.put(loadLoraAdapter(lora.getKey()), lora.getValue());
+                }
             } catch (Throwable t) {
                 // Free the model that was already loaded
                 try {
@@ -287,6 +294,32 @@ public class LlamaModel implements AutoCloseable {
     }
     
     /**
+     * Load a LoRA adapter that was made for this model. Switch it on with {@code LlamaContext.setLoraAdapters}.
+     * It stays in memory until the model is closed.
+     */
+    public LoraAdapter loadLoraAdapter(Path path) {
+        ensureNotClosed();
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment adapter = (MemorySegment) AdapterBindings.llama_adapter_lora_init.invoke(modelPtr, arena.allocateFrom(path.toString()));
+            if (adapter.address() == 0) {
+                throw new RuntimeException("Failed to load LoRA adapter: " + path + ". LlamaBindings.enableLogging() shows the reason");
+            }
+            return new LoraAdapter(this, adapter, path.toString());
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to load LoRA adapter: " + path, t);
+        }
+    }
+    
+    /**
+     * Get the LoRA adapters that {@code ModelConfig.loraAdapters} named, with their strength
+     */
+    public Map<LoraAdapter, Float> getConfiguredLoraAdapters() {
+        return Collections.unmodifiableMap(configuredLoraAdapters);
+    }
+    
+    /**
      * Get model path
      */
     public String getPath() {
@@ -413,12 +446,12 @@ public class LlamaModel implements AutoCloseable {
         }
     }
     
-    private interface StringReader {
+    interface StringReader {
         /** @return length of the whole text without the terminating NUL, or negative if there is none */
         int read(MemorySegment buffer, long size) throws Throwable;
     }
     
-    private static String readString(StringReader reader) throws Throwable {
+    static String readString(StringReader reader) throws Throwable {
         long size = 256;
         while (true) {
             try (Arena arena = Arena.ofConfined()) {

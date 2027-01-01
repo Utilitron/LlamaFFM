@@ -186,6 +186,7 @@ String model = llm.loadModel("/path/to/model.gguf", config);
 | Computation | `autoFlashAttention`, `offloadOperations`, `bf16Activations` (experimental) |
 | Several GPUs | `devices`, `splitMode`, `tensorSplit`, `mainGpu`, `tensorPlacement` |
 | CPU cores | `threadPlacement` |
+| Changing behavior | `loraAdapters`, `controlVectors` |
 
 ### Choosing GPUs (1.1.0)
 
@@ -204,6 +205,19 @@ ModelConfig config = ModelConfig.Builder.create()
 - `ComputeDevice.addRemote("192.168.1.20:50052")` adds the GPUs of another machine that runs llama.cpp's `rpc-server`. The connection has no encryption or password, so only use it in a network you trust.
 - On a server with several CPUs, call `BackendBindings.initNuma(NumaStrategy.DISTRIBUTE)` before loading a model.
 - For a split model whose file names don't follow llama.cpp's pattern, pass the list of files to `LlamaModel`.
+
+### LoRA Adapters and Control Vectors (1.1.0)
+
+A LoRA adapter adds training to a model without replacing its file. A control vector steers a model in one direction, such as a happier tone. Both are GGUF files, each with a strength:
+
+```java
+ModelConfig config = ModelConfig.Builder.create()
+    .loraAdapters(Map.of(Path.of("shakespeare-lora.gguf"), 1.0f))
+    .controlVectors(Map.of(Path.of("happy.gguf"), 0.8f))
+    .build();
+```
+
+To change them while a model is loaded, use `model.loadLoraAdapter(path)` with `context.setLoraAdapters(Map.of(adapter, 0.5f))`, and `context.setControlVector(ControlVector.load(path))`.
 
 ### Running MoE Models Larger than the GPU (1.1.0)
 

@@ -47,7 +47,7 @@ public final class BackendBindings {
     
     private BackendBindings() {}
     
-    private static MethodHandle ggml(String function, FunctionDescriptor descriptor) {
+    static MethodHandle ggml(String function, FunctionDescriptor descriptor) {
         // Windows does not search the ggml libraries through llama.dll, but llama.dll has already loaded them
         MemorySegment address = LOOKUP.find(function)
                 .or(() -> library("ggml").find(function))

@@ -148,6 +148,8 @@ public class ModelConfig {
     private final List<Float> tensorSplit;
     private final Map<String, String> tensorPlacement;
     private final ThreadPlacement threadPlacement;
+    private final Map<Path, Float> loraAdapters;
+    private final Map<Path, Float> controlVectors;
     
     private ModelConfig(Builder builder) {
         this.gpuLayers = builder.gpuLayers;
@@ -195,6 +197,8 @@ public class ModelConfig {
         this.tensorSplit = builder.tensorSplit;
         this.tensorPlacement = builder.tensorPlacement;
         this.threadPlacement = builder.threadPlacement;
+        this.loraAdapters = builder.loraAdapters;
+        this.controlVectors = builder.controlVectors;
     }
     
     /**
@@ -456,6 +460,14 @@ public class ModelConfig {
         return threadPlacement;
     }
     
+    public Map<Path, Float> getLoraAdapters() {
+        return loraAdapters;
+    }
+    
+    public Map<Path, Float> getControlVectors() {
+        return controlVectors;
+    }
+    
     @Override
     public String toString() {
         return String.format(
@@ -514,6 +526,8 @@ public class ModelConfig {
         private List<Float> tensorSplit = List.of();
         private Map<String, String> tensorPlacement = Map.of();
         private ThreadPlacement threadPlacement = null;
+        private Map<Path, Float> loraAdapters = Map.of();
+        private Map<Path, Float> controlVectors = Map.of();
         
         private Builder() {}
         
@@ -897,6 +911,30 @@ public class ModelConfig {
         public Builder threadPlacement(ThreadPlacement threadPlacement) {
             this.threadPlacement = threadPlacement;
             return this;
+        }
+        
+        /**
+         * LoRA adapter files to load with the model, each with its strength. 1 is the strength it was trained
+         * with. Every context starts with all of them.
+         */
+        public Builder loraAdapters(Map<Path, Float> loraAdapters) {
+            loraAdapters.forEach(Builder::requireStrength);
+            this.loraAdapters = Map.copyOf(loraAdapters);
+            return this;
+        }
+        
+        /**
+         * Control vector files, each with its strength. A negative strength steers the other way. Every context
+         * starts with the sum of all of them.
+         */
+        public Builder controlVectors(Map<Path, Float> controlVectors) {
+            controlVectors.forEach(Builder::requireStrength);
+            this.controlVectors = Map.copyOf(controlVectors);
+            return this;
+        }
+        
+        private static void requireStrength(Path file, Float strength) {
+            if (!Float.isFinite(strength)) throw new IllegalArgumentException("Invalid strength for " + file + ": " + strength);
         }
         
         private static void requireOverride(String key, Object value) {
