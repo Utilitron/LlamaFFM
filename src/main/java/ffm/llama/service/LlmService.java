@@ -1,6 +1,11 @@
 package ffm.llama.service;
 
 import ffm.llama.binding.LlamaBindings;
+import ffm.llama.chat.ChatPrompt;
+import ffm.llama.chat.ChatRequest;
+import ffm.llama.chat.ChatTemplate;
+import ffm.llama.chat.Message;
+import ffm.llama.jinja.Template;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.enums.PoolingType;
 import ffm.llama.exception.LlmServiceTimeoutException;
@@ -477,6 +482,182 @@ public class LlmService implements AutoCloseable {
     }
     
     /**
+     * Chat with the model's own template, as llama.cpp's server does: the request's tools and JSON schema become a grammar,
+     * and the answer is read into content, reasoning and tool calls
+     *
+     * @param modelName Model identifier
+     * @param request   The messages, tools and options
+     * @return The answer
+     */
+    public ChatResult chat(String modelName, ChatRequest request) {
+        return chat(modelName, request, LlamaSampler.SamplerConfig.greedy(), 0, delta -> true);
+    }
+    
+    /**
+     * Chat with the model's own template, streaming the answer
+     *
+     * @param modelName     Model identifier
+     * @param request       The messages, tools and options
+     * @param samplerConfig Sampling strategy. Its grammar, if it has one, is used instead of the template's
+     * @param maxTokens     Maximum tokens to generate (0 = unlimited, until the model ends its reply)
+     * @param callback      Called with the new content and reasoning as the model writes them, without the template's
+     *                      markup. Tool calls come only in the result. Returns false to stop.
+     * @return The answer, with the model's text and the token counts
+     * @throws ffm.llama.jinja.TemplateException if the template fails, also when it refuses the messages
+     */
+    public ChatResult chat(String modelName, ChatRequest request, LlamaSampler.SamplerConfig samplerConfig, int maxTokens,
+                           Predicate<ChatDelta> callback) {
+        if (maxTokens < 0) throw new IllegalArgumentException("Maximum tokens must not be negative");
+        serviceLock.readLock().lock();
+        try {
+            ModelContextPool pool = loadedModels.get(modelName);
+            if (pool == null)
+                throw new IllegalArgumentException("Model not loaded: " + modelName);
+            ChatPrompt prompt = pool.chatTemplate().apply(request);
+            for (Template.Part part : prompt.parts()) {
+                if (part.media()) throw new IllegalArgumentException("LlmService does not take images or audio. Use a MultimodalProjector.");
+            }
+            LlamaContext ctx = null;
+            try {
+                ctx = pool.borrowContext(contextBorrowTimeoutMs);
+                return performChat(pool.model, ctx, pool.modelConfig, prompt, samplerConfig, maxTokens, callback);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException("Interrupted while waiting for context", e);
+            } finally {
+                if (ctx != null) pool.returnContext(ctx);
+            }
+        } finally {
+            serviceLock.readLock().unlock();
+        }
+    }
+    
+    private ChatResult performChat(LlamaModel model, LlamaContext ctx, ModelConfig config, ChatPrompt prompt,
+                                   LlamaSampler.SamplerConfig samplerConfig, int maxTokens, Predicate<ChatDelta> callback) {
+        int[] promptTokens = prompt.tokenize(model);
+        int contextSize = config.getContextSize();
+        if (promptTokens.length > contextSize) {
+            throw new IllegalStateException(String.format("Prompt exceeds context window: %d > %d", promptTokens.length, contextSize));
+        }
+        LlamaSampler.LlamaGrammar grammar = samplerConfig.grammar != null ? null : prompt.samplerGrammar(model);
+        ChatStream stream = new ChatStream(prompt, callback);
+        try (GenerationSession session = GenerationSession.builder()
+                .model(model)
+                .context(ctx)
+                .sampler(new LlamaSampler(samplerConfig, model.vocabPtr(), grammar))
+                .contextStrategy(ContextStrategy.slidingWindow(contextSize))
+                .verbose(verbose)
+                .build()) {
+            session.reset();
+            session.prefill(promptTokens);
+            GenerationResult result = session.generateWhile(stream::accept, maxTokens);
+            if (stream.stopped) {
+                result = new GenerationResult(result.promptTokens(), result.generatedTokens(), GenerationResult.FinishReason.END_OF_GENERATION);
+            }
+            if (verbose) System.out.println(session.getMetrics().summary());
+            Message message = withToolCallIds(stream.finish(result.finishReason() != GenerationResult.FinishReason.END_OF_GENERATION));
+            return new ChatResult(message, stream.text.toString(), result);
+        } catch (RuntimeException e) {
+            throw new RuntimeException("Generation failed for model: " + model.getPath(), e);
+        }
+    }
+    
+    private static final String ID_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    private static final java.security.SecureRandom ID_RANDOM = new java.security.SecureRandom();
+    
+    /** Gives each tool call that the model wrote without an id a random one, as llama.cpp's server does, so its result can be sent back */
+    private static Message withToolCallIds(Message message) {
+        if (message.toolCalls().stream().allMatch(call -> !call.id().isEmpty())) return message;
+        List<ffm.llama.chat.ToolCall> calls = new ArrayList<>();
+        for (ffm.llama.chat.ToolCall call : message.toolCalls()) {
+            if (!call.id().isEmpty()) {
+                calls.add(call);
+                continue;
+            }
+            StringBuilder id = new StringBuilder(32);
+            for (int i = 0; i < 32; i++) id.append(ID_CHARS.charAt(ID_RANDOM.nextInt(ID_CHARS.length())));
+            calls.add(new ffm.llama.chat.ToolCall(id.toString(), call.name(), call.arguments()));
+        }
+        return new Message(message.role(), message.content(), message.contentParts(), message.reasoningContent(), calls,
+                message.toolName(), message.toolCallId());
+    }
+    
+    /** Reads the answer as it comes, as llama.cpp's server does: the template's stop words end it, and the text is parsed for the new content */
+    private static final class ChatStream {
+        final ChatPrompt prompt;
+        final Predicate<ChatDelta> callback;
+        final List<String> stops;
+        final StringBuilder text = new StringBuilder();
+        String content = "";
+        String reasoning = "";
+        boolean stopped;
+        
+        ChatStream(ChatPrompt prompt, Predicate<ChatDelta> callback) {
+            this.prompt = prompt;
+            this.callback = callback;
+            this.stops = prompt.additionalStops().stream().filter(stop -> !stop.isEmpty()).toList();
+        }
+        
+        boolean accept(String piece) {
+            text.append(piece);
+            for (String stop : stops) {
+                int at = text.indexOf(stop);
+                if (at >= 0) {
+                    text.setLength(at);
+                    stopped = true;
+                }
+            }
+            if (stopped) return false;
+            // Hold back the end of the text while it may be the start of a stop word
+            int held = 0;
+            for (String stop : stops) {
+                for (int n = Math.min(stop.length() - 1, text.length()); n > held; n--) {
+                    if (text.substring(text.length() - n).equals(stop.substring(0, n))) {
+                        held = n;
+                        break;
+                    }
+                }
+            }
+            Message partial;
+            try {
+                partial = prompt.parse(text.substring(0, text.length() - held), true);
+            } catch (IllegalArgumentException e) {
+                return true;
+            }
+            return emit(partial);
+        }
+        
+        /** Sends what is new since the last call. Text that the parser reads another way later is not sent again */
+        private boolean emit(Message message) {
+            String newContent = message.content();
+            String newReasoning = message.reasoningContent();
+            String contentDelta = newContent.startsWith(content) ? newContent.substring(content.length()) : "";
+            String reasoningDelta = newReasoning.startsWith(reasoning) ? newReasoning.substring(reasoning.length()) : "";
+            if (contentDelta.isEmpty() && reasoningDelta.isEmpty()) return true;
+            content += contentDelta;
+            reasoning += reasoningDelta;
+            return callback.test(new ChatDelta(contentDelta, reasoningDelta));
+        }
+        
+        /** The whole answer. Output that does not have the template's format is content */
+        Message finish(boolean cutOff) {
+            String output = text.toString();
+            Message message;
+            try {
+                message = prompt.parse(output, cutOff);
+            } catch (IllegalArgumentException e) {
+                try {
+                    message = prompt.parse(output, true);
+                } catch (IllegalArgumentException again) {
+                    message = Message.assistant(output);
+                }
+            }
+            emit(message);
+            return message;
+        }
+    }
+    
+    /**
      * Count the tokens of a text, as {@link #embed} does
      *
      * @param modelName Model identifier
@@ -907,6 +1088,7 @@ public class LlmService implements AutoCloseable {
         final Set<LlamaContext> allContexts;
         volatile long lastUsedMs;
         volatile boolean closed = false;
+        private ChatTemplate chatTemplate;
         
         ModelContextPool(LlamaModel model, ModelConfig config, int poolSize) {
             this.model = model;
@@ -950,9 +1132,32 @@ public class LlmService implements AutoCloseable {
             allContexts.clear();
         }
         
+        /** The model's template, read on first use */
+        synchronized ChatTemplate chatTemplate() {
+            if (chatTemplate == null) chatTemplate = ChatTemplate.of(model);
+            return chatTemplate;
+        }
+        
         int getPoolSize() { return allContexts.size(); }
         int getAvailableCount() { return availableContexts.size(); }
     }
+    
+    /**
+     * The model's answer to a chat
+     *
+     * @param message    The answer, with its reasoning and tool calls apart
+     * @param text       What the model wrote, with the template's markup
+     * @param generation The token counts and the reason the answer ended
+     */
+    public record ChatResult(Message message, String text, GenerationResult generation) {}
+    
+    /**
+     * Content and reasoning the model has just written
+     *
+     * @param content   New answer text, or empty
+     * @param reasoning New reasoning text, or empty
+     */
+    public record ChatDelta(String content, String reasoning) {}
     
     /**
      * How well a document answers a query

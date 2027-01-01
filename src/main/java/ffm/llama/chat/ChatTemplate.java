@@ -114,14 +114,16 @@ public final class ChatTemplate {
     private final String eosToken;
     private final boolean addBos;
     private final boolean addEos;
+    private final PegTokens specials;
     
-    private ChatTemplate(Variant main, Variant toolUse, String bosToken, String eosToken, boolean addBos, boolean addEos) {
+    private ChatTemplate(Variant main, Variant toolUse, String bosToken, String eosToken, boolean addBos, boolean addEos, PegTokens specials) {
         this.main = main;
         this.toolUse = toolUse;
         this.bosToken = bosToken;
         this.eosToken = eosToken;
         this.addBos = addBos;
         this.addEos = addEos;
+        this.specials = specials;
     }
     
     /**
@@ -133,7 +135,7 @@ public final class ChatTemplate {
      * @throws ffm.llama.jinja.TemplateException if the template is not valid
      */
     public static ChatTemplate of(String source, String bosToken, String eosToken) {
-        return new ChatTemplate(Variant.of(patch(source)), null, bosToken == null ? "" : bosToken, eosToken == null ? "" : eosToken, false, false);
+        return new ChatTemplate(Variant.of(patch(source)), null, bosToken == null ? "" : bosToken, eosToken == null ? "" : eosToken, false, false, PegTokens.NONE);
     }
     
     /**
@@ -173,7 +175,7 @@ public final class ChatTemplate {
                 // llama.cpp ignores a tool-use template it cannot parse
             }
         }
-        return new ChatTemplate(Variant.of(patch(mainSource)), tools, bos, eos, special.addBos(), special.addEos());
+        return new ChatTemplate(Variant.of(patch(mainSource)), tools, bos, eos, special.addBos(), special.addEos(), PegTokens.of(model));
     }
     
     /** GPT-OSS's template refuses its own messages without this fix from llama.cpp */
@@ -192,8 +194,7 @@ public final class ChatTemplate {
     
     /**
      * The name of the format, as llama.cpp names the templates it reads with code of its own, or null for a template
-     * that llama.cpp's differential autoparser reads. LlamaFFM does not read these formats yet, so their answers are all
-     * content, and they have no grammar.
+     * that llama.cpp's automatic parser reads
      */
     public String getDialect() {
         return main.dialect != null ? main.dialect.name() : null;
@@ -253,6 +254,7 @@ public final class ChatTemplate {
         params.addGenerationPrompt = request.isAddGenerationPrompt();
         params.addBos = addBos;
         params.addEos = addEos;
+        params.specials = specials;
         
         params.continuation = request.getContinuation();
         if (params.continuation != ChatRequest.Continuation.NONE) {
