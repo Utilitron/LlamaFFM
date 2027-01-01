@@ -10,6 +10,7 @@ import ffm.llama.model.*;
 import ffm.llama.context.state.CachedContextState;
 import ffm.llama.context.state.ContextStateManager;
 import ffm.llama.sampling.LlamaSampler;
+import ffm.llama.speculative.Drafter;
 import ffm.llama.service.LlmService;
 import ffm.llama.session.GenerationResult.FinishReason;
 import ffm.llama.session.metrics.SessionMetrics;
@@ -39,7 +40,13 @@ public class GenerationSession implements AutoCloseable {
     private final StateSerializer stateSerializer;
     private final BatchFactory batchFactory;
     
+    /** The tokens in the KV cache, as far as they are known */
     private int[] cachedTokens;
+    private int cachedCount;
+    private final Drafter drafter;
+    private final int maxDraftTokens;
+    /** Where in the last batch the logits for the next token are */
+    private int sampleIndex = -1;
     private int cachePosition;
     private int promptTokens;
     private boolean readyToSample;
@@ -54,8 +61,10 @@ public class GenerationSession implements AutoCloseable {
         this.stateSerializer = builder.stateSerializer;
         this.batchFactory = builder.batchFactory;
         this.metrics = new SessionMetrics();
+        this.drafter = builder.drafter;
+        this.maxDraftTokens = builder.maxDraftTokens;
         
-        this.cachedTokens = new int[0];
+        this.cachedTokens = new int[16];
         this.cachePosition = 0;
         this.closed = false;
         
@@ -101,7 +110,9 @@ public class GenerationSession implements AutoCloseable {
             
             if (encoder) {
                 encode(tokens);
-                cachedTokens = new int[]{model.getDecoderStartToken()};
+                cachedCount = 0;
+                appendToken(model.getDecoderStartToken());
+                sampleIndex = -1;
                 cachePosition = 1;
                 promptTokens = 1;
                 readyToSample = true;
@@ -131,7 +142,8 @@ public class GenerationSession implements AutoCloseable {
             }
             
             // Update session state
-            cachedTokens = appendTokens(cachedTokens, tokens);
+            for (int token : tokens) appendToken(token);
+            sampleIndex = -1;
             cachePosition += processed;
             if (promptTokens == 0) promptTokens = cachePosition;
             readyToSample = true;
@@ -202,7 +214,11 @@ public class GenerationSession implements AutoCloseable {
         Utf8StreamDecoder decoder = new Utf8StreamDecoder();
         
         try {
-            while (maxTokens == 0 || generated < maxTokens) {
+            if (drafter != null) {
+                int[] outcome = generateSpeculative(callback, maxTokens, decoder);
+                generated = outcome[0];
+                finishReason = FinishReason.values()[outcome[1]];
+            } else while (maxTokens == 0 || generated < maxTokens) {
                 // Check if context management is needed
                 if (contextStrategy.needsManagement(cachePosition, context) && !handleContextManagement()) {
                     if (config.verbose()) System.out.println("[Session] Context full, and this model cannot discard old tokens");
@@ -211,7 +227,7 @@ public class GenerationSession implements AutoCloseable {
                 }
                 
                 // Sample next token
-                int nextToken = sampler.sample(context, -1);
+                int nextToken = sampler.sample(context, sampleIndex);
                 
                 // Check for termination
                 if (isTerminalToken(nextToken)) {
@@ -240,6 +256,8 @@ public class GenerationSession implements AutoCloseable {
                     }
                 }
                 
+                appendToken(nextToken);
+                sampleIndex = -1;
                 cachePosition++;
                 generated++;
                 
@@ -288,7 +306,8 @@ public class GenerationSession implements AutoCloseable {
         ensureNotClosed();
         context.kvCache().clearKvCache();
         sampler.resetHistory();
-        cachedTokens = new int[0];
+        cachedCount = 0;
+        sampleIndex = -1;
         cachePosition = 0;
         promptTokens = 0;
         readyToSample = false;
@@ -333,7 +352,8 @@ public class GenerationSession implements AutoCloseable {
             this.cachePosition = state.getNTokens();
             this.promptTokens = 0;
             this.readyToSample = false; // The state holds no logits
-            this.cachedTokens = new int[0]; // Unknown tokens - state only stores position
+            this.cachedCount = 0; // Unknown tokens - state only stores position
+            this.sampleIndex = -1;
             
             if (config.verbose()) {
                 System.out.printf("[Session] Restored KV cache: %.2f MB, %d tokens%n",
@@ -360,10 +380,112 @@ public class GenerationSession implements AutoCloseable {
         }
     }
     
-    private static int[] appendTokens(int[] cached, int[] tokens) {
-        int[] all = Arrays.copyOf(cached, cached.length + tokens.length);
-        System.arraycopy(tokens, 0, all, cached.length, tokens.length);
-        return all;
+    private void appendToken(int token) {
+        if (cachedCount == cachedTokens.length) cachedTokens = Arrays.copyOf(cachedTokens, cachedTokens.length * 2);
+        cachedTokens[cachedCount++] = token;
+    }
+    
+    /**
+     * Generate with guesses of the drafter, which the model checks in one batch
+     *
+     * @return The number of generated tokens, and the ordinal of the finish reason
+     */
+    private int[] generateSpeculative(Predicate<String> callback, int maxTokens, Utf8StreamDecoder decoder) throws Exception {
+        int generated = 0;
+        FinishReason reason = FinishReason.MAX_TOKENS;
+        int contextSize = context.getModelConfig().getContextSize();
+        int next = sampler.sample(context, sampleIndex);
+        while (maxTokens == 0 || generated < maxTokens) {
+            if (contextStrategy.needsManagement(cachePosition, context) && !handleContextManagement()) {
+                reason = FinishReason.CONTEXT_FULL;
+                break;
+            }
+            if (isTerminalToken(next)) {
+                reason = FinishReason.END_OF_GENERATION;
+                break;
+            }
+            boolean proceed = callback.test(decoder.decode(model.tokenToBytes(next)));
+            generated++;
+            
+            int limit = proceed ? Math.min(maxDraftTokens, contextSize - cachePosition - 1) : 0;
+            if (maxTokens > 0) limit = Math.min(limit, maxTokens - generated);
+            int[] draft = new int[0];
+            if (limit > 0) {
+                int[] history = Arrays.copyOf(cachedTokens, cachedCount + 1);
+                history[cachedCount] = next;
+                draft = drafter.draft(history, limit);
+                if (draft.length > limit) draft = Arrays.copyOf(draft, limit);
+            }
+            
+            int start = cachePosition;
+            try (LlamaBatch batch = LlamaBatch.create(draft.length + 1)) {
+                batch.add(next, start, 0, true);
+                for (int i = 0; i < draft.length; i++) batch.add(draft[i], start + 1 + i, 0, true);
+                int result = context.decoder().decode(batch);
+                if (result == DECODE_ABORTED) {
+                    dropFrom(start + 1, start + 1 + draft.length);
+                    appendToken(next);
+                    cachePosition++;
+                    readyToSample = false;
+                    return new int[]{generated, FinishReason.CALLBACK.ordinal()};
+                }
+                if (result != 0) throw new InferenceException("Decode failed at position " + start + " with code: " + result);
+            }
+            appendToken(next);
+            cachePosition++;
+            sampleIndex = 0;
+            if (!proceed) {
+                reason = FinishReason.CALLBACK;
+                break;
+            }
+            if (maxTokens > 0 && generated >= maxTokens) break;
+            
+            // The sample at batch index i follows batch[i], and is right if it is the guess batch[i + 1]
+            int accepted = 0;
+            boolean stop = false;
+            next = -1;
+            for (int i = 0; i <= draft.length; i++) {
+                int token = sampler.sample(context, i);
+                if (i == draft.length || token != draft[i]) {
+                    next = token;
+                    break;
+                }
+                accepted++;
+                if (isTerminalToken(token)) {
+                    // Not part of the text, as without guessing. The same logits give it again
+                    accepted--;
+                    reason = FinishReason.END_OF_GENERATION;
+                    stop = true;
+                    break;
+                }
+                proceed = callback.test(decoder.decode(model.tokenToBytes(token)));
+                generated++;
+                appendToken(token);
+                cachePosition++;
+                sampleIndex = i + 1;
+                if (!proceed) {
+                    reason = FinishReason.CALLBACK;
+                    stop = true;
+                    break;
+                }
+                if (maxTokens > 0 && generated >= maxTokens) {
+                    stop = true;
+                    break;
+                }
+            }
+            drafter.accepted(draft.length, accepted);
+            dropFrom(cachePosition, start + 1 + draft.length);
+            if (stop) break;
+        }
+        return new int[]{generated, reason.ordinal()};
+    }
+    
+    /** Take tokens from this position on out of the cache */
+    private void dropFrom(int position, int end) {
+        if (position >= end) return;
+        if (!context.kvCache().removeKvCacheTokens(0, position, -1)) {
+            throw new InferenceException("Could not take rejected guesses out of the cache");
+        }
     }
     
     private boolean isTerminalToken(int token) {
@@ -374,7 +496,7 @@ public class GenerationSession implements AutoCloseable {
      * @return false if the context is full and no room could be made
      */
     private boolean handleContextManagement() {
-        ContextStrategy.ManagementAction action = contextStrategy.manage(cachePosition, cachedTokens, context);
+        ContextStrategy.ManagementAction action = contextStrategy.manage(cachePosition, Arrays.copyOf(cachedTokens, cachedCount), context);
         
         switch (action.type()) {
             case SHIFT_LEFT -> {
@@ -385,7 +507,7 @@ public class GenerationSession implements AutoCloseable {
                 metrics.recordContextClear();
                 cachePosition = 0;
                 promptTokens = 0;
-                cachedTokens = new int[0];
+                cachedCount = 0;
                 
                 if (config.verbose()) {
                     System.out.println("[Session] Context cleared");
@@ -420,11 +542,10 @@ public class GenerationSession implements AutoCloseable {
         cachePosition -= count;
         promptTokens = start;
         
-        int end = Math.min(start + count, cachedTokens.length);
+        int end = Math.min(start + count, cachedCount);
         if (start < end) {
-            int[] kept = Arrays.copyOf(cachedTokens, cachedTokens.length - (end - start));
-            System.arraycopy(cachedTokens, end, kept, start, cachedTokens.length - end);
-            cachedTokens = kept;
+            System.arraycopy(cachedTokens, end, cachedTokens, start, cachedCount - end);
+            cachedCount -= end - start;
         }
         
         if (config.verbose()) {
@@ -441,6 +562,8 @@ public class GenerationSession implements AutoCloseable {
         private SessionConfig config = SessionConfig.defaults();
         private StateSerializer stateSerializer = new DefaultStateSerializer();
         private BatchFactory batchFactory = new DefaultBatchFactory();
+        private Drafter drafter;
+        private int maxDraftTokens;
         
         public Builder model(LlamaModel model) {
             this.model = model;
@@ -484,6 +607,20 @@ public class GenerationSession implements AutoCloseable {
             return this;
         }
         
+        /**
+         * Guess tokens ahead and check them with the model in one batch, which makes generation faster when the
+         * guesses are often right (speculative decoding). The session does not close the drafter.
+         *
+         * @param drafter        Such as a {@link ffm.llama.speculative.DraftModelDrafter} or an {@link ffm.llama.speculative.NgramDrafter}
+         * @param maxDraftTokens The most tokens to guess at once, such as 16
+         */
+        public Builder drafter(Drafter drafter, int maxDraftTokens) {
+            if (drafter != null && maxDraftTokens < 1) throw new IllegalArgumentException("maxDraftTokens must be at least 1");
+            this.drafter = drafter;
+            this.maxDraftTokens = maxDraftTokens;
+            return this;
+        }
+        
         public Builder batchFactory(BatchFactory batchFactory) {
             this.batchFactory = batchFactory;
             return this;
@@ -499,6 +636,16 @@ public class GenerationSession implements AutoCloseable {
             // Such a context produces embeddings instead of logits, and sampling would end the JVM
             if (context.getModelConfig() != null && context.getModelConfig().isEmbeddings()) {
                 throw new IllegalStateException("The model was loaded for embeddings and cannot generate text. Load it with embeddings(false)");
+            }
+            if (drafter != null) {
+                ModelArchitecture architecture = model.getArchitecture();
+                // Rejected guesses are taken out of the cache again, which these cannot do
+                if (architecture.recurrent() || architecture.hybrid() || model.hasEncoder()) {
+                    throw new IllegalStateException("Speculative decoding needs a model whose cache can drop tokens, not a recurrent, hybrid or encoder model");
+                }
+                if (sampler != null && sampler.isGpuSampling()) {
+                    throw new IllegalStateException("Speculative decoding does not work with gpuSampling");
+                }
             }
             if (sampler == null) {
                 // Default to greedy sampling
