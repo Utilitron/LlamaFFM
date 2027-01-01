@@ -159,12 +159,22 @@ class AutoParserTest {
         Map<String, Object> scenarios = (Map<String, Object>) Json.parse(resource("scenarios.json"));
         List<Object> scen = (List<Object>) scenarios.get("scenarios");
         List<DynamicTest> tests = new ArrayList<>();
-        for (String name : resource("templates.txt").split("\r?\n")) {
-            if (name.isBlank()) continue;
+        List<String> names = new ArrayList<>();
+        for (String name : resource("templates.txt").split("\r?\n")) if (!name.isBlank()) names.add(name);
+        // the templates that llama.cpp reads with code of its own
+        for (String line : resource("dialects.txt").split("\r?\n")) {
+            String[] f = line.split("\t", -1);
+            if (f.length == 2 && !f[1].isEmpty()) names.add(f[0]);
+        }
+        for (String name : names) {
             Map<String, Object> expected = (Map<String, Object>) Json.parse(resource("expected/" + name + ".json"));
             ChatTemplate template = ChatTemplate.of(resource("templates/" + name + ".jinja"), "<s>", "</s>");
-            tests.add(DynamicTest.dynamicTest(name + " analysis", () -> assertEquals(Json.write(expected.get("analysis")), Json.write(analysis(template.analysis())),
-                    name + " analysis")));
+            if (expected.containsKey("dialect")) {
+                tests.add(DynamicTest.dynamicTest(name + " dialect", () -> assertEquals(expected.get("dialect"), template.getDialect(), name)));
+            } else {
+                tests.add(DynamicTest.dynamicTest(name + " analysis", () -> assertEquals(Json.write(expected.get("analysis")),
+                        Json.write(analysis(template.analysis())), name + " analysis")));
+            }
             List<Object> results = (List<Object>) expected.get("results");
             for (int i = 0; i < scen.size(); i++) {
                 Map<String, Object> s = (Map<String, Object>) scen.get(i);

@@ -428,7 +428,19 @@ session.prefill(prompt.tokenize(model));
 
 `tokenize` reads special tokens only in the template's own text, so a user who types `<|im_end|>` can't end their turn early. `template.getCaps()` tells what the template supports, such as tools or a system role. Where a template lacks something, LlamaFFM makes the same fixes as llama.cpp, such as joining the system message into the first user message. `ffm.llama.jinja.Template` renders any other Jinja template.
 
-LlamaFFM does not yet read tool calls and reasoning back out of the model's answer. It also lacks llama.cpp's own changes to the prompt for about 20 model families, such as GPT-OSS, Kimi K2 and Gemma 4, so the prompt for those can still differ from llama.cpp's.
+`LlmService.chat` does the rest, as llama.cpp's server does. The request's tools and JSON schema become a grammar, so the model writes a tool call or JSON in the template's own format, and the answer comes back with its content, reasoning and tool calls apart:
+
+```java
+LlmService.ChatResult result = llm.chat(name, request, SamplerConfig.greedy(), 0, delta -> {
+    System.out.print(delta.content());   // the answer without the template's markup
+    return true;
+});
+for (ToolCall call : result.message().toolCalls()) {
+    System.out.println(call.name() + " " + call.arguments());
+}
+```
+
+Send the tool's answer back with `Message.assistant("", result.message().toolCalls())` and `Message.tool(id, name, content)`. This works for the templates llama.cpp reads on its own, and for the 22 model families it has code for, such as DeepSeek, GPT-OSS, Kimi K2, Gemma 4, LFM2 and Ministral 3. `ChatPrompt.samplerGrammar(model)` and `ChatPrompt.parse` give the same with a `GenerationSession`.
 
 ---
 
