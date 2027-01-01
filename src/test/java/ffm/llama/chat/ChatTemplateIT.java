@@ -47,6 +47,37 @@ class ChatTemplateIT extends IntegrationTestBase {
         }
     }
     
+    @Test
+    @EnabledIf("modelAvailable")
+    @DisplayName("Should keep the answer to a JSON schema in the grammar after the generation prompt")
+    void shouldFollowTemplateGrammar() throws Exception {
+        try (LlamaModel model = new LlamaModel(resourceToPath(getTestModelPath()).toString()); LlamaContext context = new LlamaContext(model)) {
+            // The test model has Qwen2's tokens, so a Qwen2.5 template fits it
+            String source;
+            try (var in = getClass().getResourceAsStream("/chat/auto/templates/Qwen-Qwen2.5-7B-Instruct.jinja")) {
+                source = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            ChatTemplate template = ChatTemplate.of(model, source);
+            ChatPrompt prompt = template.apply(ChatRequest.builder().message(Message.user("The capital of France?"))
+                    .jsonSchema("{\"type\":\"object\",\"properties\":{\"capital\":{\"type\":\"string\"}},\"required\":[\"capital\"]}")
+                    .build());
+            LlamaSampler.LlamaGrammar grammar = prompt.samplerGrammar(model);
+            assertFalse(grammar.isLazy());
+            assertEquals(prompt.generationPrompt(), grammar.prefill());
+            
+            try (GenerationSession session = GenerationSession.builder().model(model).context(context)
+                    .sampler(LlamaSampler.SamplerConfig.builder().greedy(true).grammar(grammar).build()).build()) {
+                session.prefill(prompt.tokenize(model));
+                String out = session.generateToString(48);
+                // Without the generation prompt in the grammar, the model would have to write it again
+                assertTrue(out.strip().startsWith("{"), out);
+                Message message = prompt.parse(out, true);
+                assertTrue(message.toolCalls().isEmpty());
+                assertTrue(message.content().strip().startsWith("{"), message.content());
+            }
+        }
+    }
+    
     private static long count(int[] tokens, int token) {
         return Arrays.stream(tokens).filter(t -> t == token).count();
     }

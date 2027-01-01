@@ -1,5 +1,7 @@
 package ffm.llama.chat;
 
+import ffm.llama.chat.peg.PegArena;
+import ffm.llama.grammar.JsonSchemaGrammar;
 import ffm.llama.jinja.Template;
 import ffm.llama.jinja.TemplateCaps;
 import ffm.llama.json.Json;
@@ -32,11 +34,74 @@ public final class ChatTemplate {
               {{- '<|im_start|>assistant\\n' -}}
             {%- endif -%}""";
     
-    private record Variant(Template template, TemplateCaps caps) {
+    private static final class Variant {
+        final Template template;
+        final TemplateCaps caps;
+        /** The name of the llama.cpp dialect that reads the template, or null */
+        final String dialect;
+        /** The analysis, or the exception that ended it, once it has run */
+        volatile Object analysis;
+        
+        Variant(Template template, TemplateCaps caps) {
+            this.template = template;
+            this.caps = caps;
+            this.dialect = Dialects.detect(template.getSource());
+        }
+        
         static Variant of(String source) {
             Template template = Template.parse(source);
             return new Variant(template, TemplateCaps.of(template));
         }
+    }
+    
+    /** What llama.cpp's {@code autoparser::generation_params} hold: the request, adapted to the template */
+    static final class GenerationParams {
+        List<Object> messages = new ArrayList<>();
+        /** null when there are none */
+        List<Object> tools;
+        ToolChoice toolChoice = ToolChoice.AUTO;
+        /** null when there is none */
+        Object jsonSchema;
+        boolean parallelToolCalls;
+        boolean extractReasoning = true;
+        boolean addGenerationPrompt;
+        ChatRequest.Continuation continuation = ChatRequest.Continuation.NONE;
+        Message continueMsg;
+        boolean enableThinking = true;
+        ZonedDateTime now;
+        Map<String, Object> extraContext = new LinkedHashMap<>();
+        boolean addBos;
+        boolean addEos;
+        List<String> mediaMarkers = List.of();
+        
+        boolean hasContinuation() {
+            return continuation != ChatRequest.Continuation.NONE && continueMsg != null && !isEmpty(continueMsg);
+        }
+        
+        GenerationParams copy() {
+            GenerationParams c = new GenerationParams();
+            c.messages = messages;
+            c.tools = tools;
+            c.toolChoice = toolChoice;
+            c.jsonSchema = jsonSchema;
+            c.parallelToolCalls = parallelToolCalls;
+            c.extractReasoning = extractReasoning;
+            c.addGenerationPrompt = addGenerationPrompt;
+            c.continuation = continuation;
+            c.continueMsg = continueMsg;
+            c.enableThinking = enableThinking;
+            c.now = now;
+            c.extraContext = extraContext;
+            c.addBos = addBos;
+            c.addEos = addEos;
+            c.mediaMarkers = mediaMarkers;
+            return c;
+        }
+    }
+    
+    private static boolean isEmpty(Message m) {
+        return m.content().isEmpty() && m.contentParts().isEmpty() && m.toolCalls().isEmpty() && m.reasoningContent().isEmpty()
+                && m.toolName().isEmpty() && m.toolCallId().isEmpty();
     }
     
     private final Variant main;
@@ -121,6 +186,15 @@ public final class ChatTemplate {
         return main.caps;
     }
     
+    /**
+     * The name of the format, as llama.cpp names the templates it reads with code of its own, or null for a template
+     * that llama.cpp's differential autoparser reads. LlamaFFM does not read these formats yet, so their answers are all
+     * content, and they have no grammar.
+     */
+    public String getDialect() {
+        return main.dialect;
+    }
+    
     /** The main template's source */
     public String getSource() {
         return main.template.getSource();
@@ -140,14 +214,16 @@ public final class ChatTemplate {
     }
     
     /**
-     * Render a prompt.
+     * Render a prompt, with the parser and grammar for the model's answer, as llama.cpp's {@code common_chat_templates_apply} does
      *
      * @param request the messages, tools and options
      * @return the prompt
      * @throws ffm.llama.jinja.TemplateException if the template fails, also when it refuses the messages
+     * @throws IllegalArgumentException if no parser can be worked out for the template, or a tool call's arguments are not JSON
      */
     public ChatPrompt apply(ChatRequest request) {
-        Variant variant = !request.getTools().isEmpty() && toolUse != null ? toolUse : main;
+        boolean hasTools = !request.getTools().isEmpty();
+        Variant variant = hasTools && toolUse != null ? toolUse : main;
         String source = variant.template.getSource();
         TemplateCaps caps = variant.caps;
         
@@ -156,15 +232,42 @@ public final class ChatTemplate {
             // StepFun: leftover whitespace drives the model into reasoning loops
             messages = messages.stream().map(ChatTemplate::trimmed).toList();
         }
+        GenerationParams params = new GenerationParams();
         List<String> mediaMarkers = new ArrayList<>();
         for (Message message : messages) {
             for (ContentPart part : message.contentParts()) {
                 if (part.isMedia() && !mediaMarkers.contains(part.text())) mediaMarkers.add(part.text());
             }
         }
-        List<Object> json = normalize(caps, messages.stream().map(m -> (Object) toJson(m)).toList());
+        params.mediaMarkers = mediaMarkers;
+        params.messages = normalize(caps, messages.stream().map(m -> (Object) toJson(m)).toList());
+        params.tools = hasTools ? toolsJson(request.getTools()) : null;
+        params.toolChoice = request.getToolChoice();
+        params.extractReasoning = request.isExtractReasoning();
+        params.enableThinking = request.isEnableThinking();
+        params.now = request.getNow() != null ? request.getNow() : ZonedDateTime.now();
+        params.addGenerationPrompt = request.isAddGenerationPrompt();
+        params.addBos = addBos;
+        params.addEos = addEos;
         
+        params.continuation = request.getContinuation();
+        if (params.continuation != ChatRequest.Continuation.NONE) {
+            params.addGenerationPrompt = false;
+            if (!request.getMessages().isEmpty()) {
+                // render the messages before the last, and go on with the last
+                params.continueMsg = request.getMessages().getLast();
+                params.messages.removeLast();
+            }
+            if (params.continuation == ChatRequest.Continuation.AUTO && !request.getMessages().isEmpty()) {
+                Message last = params.continueMsg;
+                params.continuation = !last.reasoningContent().isEmpty() && last.content().isEmpty() && last.contentParts().isEmpty()
+                        ? ChatRequest.Continuation.REASONING : ChatRequest.Continuation.CONTENT;
+            }
+        }
+        
+        List<Object> json = params.messages;
         if (!source.contains("<|channel|>")) {
+            // GPT-OSS is the only template that knows the developer role
             for (Object m : json) {
                 Map<String, Object> message = map(m);
                 if ("developer".equals(message.get("role"))) message.put("role", "system");
@@ -200,34 +303,223 @@ public final class ChatTemplate {
             }
         }
         
-        ZonedDateTime now = request.getNow() != null ? request.getNow() : ZonedDateTime.now();
         Map<String, Object> extra = new LinkedHashMap<>();
-        extra.put("datetime", DateTimeFormatter.ofPattern("MMM dd yyyy", Locale.US).format(now));
-        extra.put("date_string", DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.US).format(now));
+        extra.put("datetime", DateTimeFormatter.ofPattern("MMM dd yyyy", Locale.US).format(params.now));
+        extra.put("date_string", DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.US).format(params.now));
+        // llama.cpp takes these two from chat_template_kwargs
+        if (request.getPreserveReasoning() != null) extra.put("preserve_reasoning", request.getPreserveReasoning());
+        if (request.getReasoningEffort() != null && !request.getReasoningEffort().isEmpty()) extra.put("reasoning_effort", request.getReasoningEffort());
         extra.putAll(request.getTemplateArguments());
+        params.extraContext = extra;
         
-        List<Template.Part> prompt = render(variant, request, json, extra, mediaMarkers, now, request.isAddGenerationPrompt());
-        // What the template adds for the answer, also when the prompt leaves it out, to find where the answer starts
-        String with = join(request.isAddGenerationPrompt() ? prompt : render(variant, request, json, extra, mediaMarkers, now, true));
-        String without = join(request.isAddGenerationPrompt() ? render(variant, request, json, extra, mediaMarkers, now, false) : prompt);
+        if (request.getJsonSchema() != null) params.jsonSchema = Json.parse(request.getJsonSchema());
+        params.parallelToolCalls = request.isParallelToolCalls();
+        
+        if (params.addGenerationPrompt && request.isPromptHints() && hasTools) applyPromptHint(params.toolChoice, json);
+        
+        ChatPrompt prompt;
+        if (variant.dialect != null) {
+            // llama.cpp reads these templates with code of its own, which LlamaFFM does not have yet: render the prompt,
+            // and read the whole answer as content
+            prompt = new ChatPrompt(directApply(variant, params, null), generationPrompt(variant, params));
+        } else {
+            prompt = generate(variant, params, analysis(variant));
+        }
+        if (request.getContinuation() != ChatRequest.Continuation.NONE && !request.getMessages().isEmpty()) {
+            prompt = markContinuation(prompt, request.getMessages().getLast());
+        }
+        return prompt;
+    }
+    
+    /** The main template's analysis, for tests */
+    AutoParser analysis() {
+        return analysis(main);
+    }
+    
+    /** The template's analysis, which runs once */
+    private AutoParser analysis(Variant variant) {
+        Object analysis = variant.analysis;
+        if (analysis == null) {
+            synchronized (variant) {
+                analysis = variant.analysis;
+                if (analysis == null) {
+                    try {
+                        analysis = AutoParser.analyze(variant.template.getSource(), variant.caps, (messages, tools, addGenerationPrompt, enableThinking) -> {
+                            GenerationParams p = new GenerationParams();
+                            p.messages = messages;
+                            p.tools = tools;
+                            p.addGenerationPrompt = addGenerationPrompt;
+                            p.enableThinking = enableThinking;
+                            p.now = ZonedDateTime.now();
+                            p.extraContext = new LinkedHashMap<>(Map.of("enable_thinking", enableThinking));
+                            try {
+                                return join(directApply(variant, p, null));
+                            } catch (RuntimeException e) {
+                                return null;
+                            }
+                        });
+                    } catch (RuntimeException e) {
+                        analysis = e;
+                    }
+                    variant.analysis = analysis;
+                }
+            }
+        }
+        if (analysis instanceof RuntimeException e) {
+            throw new IllegalArgumentException("Unable to generate parser for this template. Automatic parser generation failed: " + e.getMessage(), e);
+        }
+        return (AutoParser) analysis;
+    }
+    
+    /** A port of llama.cpp's peg_generator::generate_parser */
+    private ChatPrompt generate(Variant variant, GenerationParams params, AutoParser a) {
+        List<Template.Part> parts = new ArrayList<>(directApply(variant, params, null));
+        String generationPrompt = generationPrompt(variant, params);
+        String parserGenerationPrompt = generationPrompt;
+        if (params.hasContinuation()) {
+            Message msg = params.continueMsg;
+            if (!a.reasoningStart.isEmpty()) {
+                int at = generationPrompt.indexOf(a.reasoningStart);
+                if (at >= 0) generationPrompt = generationPrompt.substring(0, at);
+                generationPrompt += a.reasoningStart + msg.reasoningContent();
+                if (params.continuation == ChatRequest.Continuation.CONTENT) generationPrompt += a.reasoningEnd;
+            }
+            if (params.continuation == ChatRequest.Continuation.CONTENT) generationPrompt += msg.renderContent("\n\n");
+            append(parts, generationPrompt, false);
+        }
+        
+        AutoParser.BuildInputs inputs = new AutoParser.BuildInputs(params.tools, params.toolChoice, params.jsonSchema, params.parallelToolCalls,
+                params.extractReasoning);
+        PegArena parser = a.buildParser(inputs, parserGenerationPrompt);
+        
+        boolean hasTools = a.toolMode != AutoParser.ToolFormat.NONE && inputs.hasTools();
+        String triggerMarker = !a.sectionStart.isEmpty() ? a.sectionStart : a.perCallStart;
+        String triggerPattern = a.triggerPattern();
+        boolean hasResponseFormat = inputs.hasResponseFormat();
+        boolean includeGrammar = hasResponseFormat || (hasTools
+                && ((params.toolChoice.isAuto() && (!triggerMarker.isEmpty() || !triggerPattern.isEmpty())) || params.toolChoice.isRequired()));
+        String grammar = "";
+        boolean lazy = false;
+        List<GrammarTrigger> triggers = new ArrayList<>();
+        if (includeGrammar) {
+            lazy = !hasResponseFormat && params.toolChoice.isAuto();
+            boolean isLazy = lazy;
+            grammar = JsonSchemaGrammar.build(builder -> parser.buildGrammar(builder, isLazy));
+            if (lazy) {
+                triggers.add(!triggerMarker.isEmpty() ? GrammarTrigger.word(triggerMarker) : GrammarTrigger.pattern(triggerPattern));
+                if (a.openaiWrapperTrigger) triggers.add(GrammarTrigger.word("{\"type\": \"function\","));
+            }
+        }
+        
+        String thinkingStart = "";
+        List<String> thinkingEnds = new ArrayList<>();
+        if (a.reasoningMode != AutoParser.ReasoningMode.NONE) {
+            thinkingStart = AutoParser.trim(a.reasoningStart);
+            String end = AutoParser.trim(a.reasoningEnd);
+            if (!end.isEmpty()) thinkingEnds.add(end);
+        }
+        return new ChatPrompt(parts, generationPrompt, parser, grammar, lazy, triggers, a.preservedTokens, a.additionalStops, thinkingStart, thinkingEnds);
+    }
+    
+    /** Add text to the prompt, in the last part when it has the same source */
+    private static void append(List<Template.Part> parts, String text, boolean input) {
+        if (text.isEmpty()) return;
+        if (!parts.isEmpty() && parts.getLast().fromInput() == input && !parts.getLast().media()) {
+            Template.Part last = parts.getLast();
+            parts.set(parts.size() - 1, new Template.Part(last.text() + text, input, false));
+        } else {
+            parts.add(new Template.Part(text, input, false));
+        }
+    }
+    
+    /** The continued message's reasoning and content, which the prompt ends with, come from the messages: mark them so */
+    private static ChatPrompt markContinuation(ChatPrompt prompt, Message msg) {
+        String generationPrompt = prompt.generationPrompt();
+        List<Template.Part> parts = new ArrayList<>(prompt.parts());
+        if (parts.isEmpty() || generationPrompt.isEmpty()) return prompt;
+        Template.Part last = parts.getLast();
+        if (last.fromInput() || last.media() || !last.text().endsWith(generationPrompt)) return prompt;
+        // the spans from the end: [template] reasoning [template] content [template]
+        List<int[]> spans = new ArrayList<>();
+        int end = generationPrompt.length();
+        for (String text : new String[] {msg.renderContent("\n\n"), msg.reasoningContent()}) {
+            if (text.isEmpty() || end < text.length()) continue;
+            int pos = generationPrompt.lastIndexOf(text, end - text.length());
+            if (pos >= 0) {
+                spans.addFirst(new int[] {pos, text.length()});
+                end = pos;
+            }
+        }
+        if (spans.isEmpty()) return prompt;
+        String kept = last.text().substring(0, last.text().length() - generationPrompt.length());
+        if (kept.isEmpty()) parts.removeLast();
+        else parts.set(parts.size() - 1, new Template.Part(kept, false, false));
+        int start = 0;
+        for (int[] s : spans) {
+            append(parts, generationPrompt.substring(start, s[0]), false);
+            append(parts, generationPrompt.substring(s[0], s[0] + s[1]), true);
+            start = s[0] + s[1];
+        }
+        append(parts, generationPrompt.substring(start), false);
+        return prompt.withParts(parts);
+    }
+    
+    /** Tell the model the tool choice at the end of the last user message */
+    private static void applyPromptHint(ToolChoice choice, List<Object> messages) {
+        String hint = choice.promptHint();
+        if (hint.isEmpty()) return;
+        Map<String, Object> lastUser = null;
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            Map<String, Object> m = map(messages.get(i));
+            if ("user".equals(m.get("role"))) {
+                lastUser = m;
+                break;
+            }
+        }
+        if (lastUser == null) return;
+        Object content = lastUser.get("content");
+        if (content instanceof List<?> list) {
+            @SuppressWarnings("unchecked")
+            List<Object> parts = (List<Object>) list;
+            if (parts.isEmpty() || !"text".equals(map(parts.getLast()).get("type"))) {
+                Map<String, Object> part = new LinkedHashMap<>();
+                part.put("type", "text");
+                part.put("text", hint);
+                parts.add(part);
+                return;
+            }
+            Map<String, Object> part = map(parts.getLast());
+            String text = text(part.get("text"));
+            part.put("text", text.isEmpty() ? hint : text + "\n\n" + hint);
+        } else if (content instanceof String text) {
+            lastUser.put("content", text.isEmpty() ? hint : text + "\n\n" + hint);
+        }
+    }
+    
+    /** The text that the template adds to start the answer */
+    private String generationPrompt(Variant variant, GenerationParams in) {
+        GenerationParams params = in.copy();
+        params.addGenerationPrompt = false;
+        params.continuation = ChatRequest.Continuation.NONE;
+        String without = join(directApply(variant, params, null));
+        params.addGenerationPrompt = true;
+        String with = join(directApply(variant, params, null));
         int prefix = 0;
         int min = Math.min(with.length(), without.length());
         while (prefix < min && with.charAt(prefix) == without.charAt(prefix)) prefix++;
-        return new ChatPrompt(prompt, with.substring(prefix));
+        return with.substring(prefix);
     }
     
-    private List<Template.Part> render(Variant variant, ChatRequest request, List<Object> messages, Map<String, Object> extra, List<String> mediaMarkers,
-                                       ZonedDateTime now, boolean addGenerationPrompt) {
+    /** Render the template, as llama.cpp's common_chat_template_direct_apply_impl */
+    private List<Template.Part> directApply(Variant variant, GenerationParams params, List<Object> messagesOverride) {
         Map<String, Object> inputs = new LinkedHashMap<>();
-        inputs.put("messages", copy(messages));
+        inputs.put("messages", messagesOverride != null ? messagesOverride : normalize(variant.caps, params.messages));
         inputs.put("bos_token", bosToken);
         inputs.put("eos_token", eosToken);
-        inputs.put("enable_thinking", request.isEnableThinking());
-        if (!request.getTools().isEmpty()) inputs.put("tools", toolsJson(request.getTools()));
-        inputs.putAll(copy(extra));
-        if (addGenerationPrompt) inputs.put("add_generation_prompt", true);
-        if (request.getPreserveReasoning() != null) inputs.put("preserve_reasoning", request.getPreserveReasoning());
-        if (request.getReasoningEffort() != null && !request.getReasoningEffort().isEmpty()) inputs.put("reasoning_effort", request.getReasoningEffort());
+        inputs.put("enable_thinking", params.enableThinking);
+        if (params.tools != null && !params.tools.isEmpty()) inputs.put("tools", params.tools);
+        inputs.putAll(params.extraContext);
+        if (params.addGenerationPrompt) inputs.put("add_generation_prompt", true);
         
         Template.Variables vars = new Template.Variables();
         if (inputs.get("preserve_reasoning") instanceof Boolean enabled) {
@@ -237,24 +529,24 @@ public final class ChatTemplate {
         if (inputs.get("reasoning_effort") instanceof String effort && !effort.isEmpty()) {
             vars.trusted("reasoning_effort", effort).trusted("reasoning_strength", effort);
         }
-        inputs.forEach(vars::input);
-        vars.markMedia("messages", mediaMarkers);
+        inputs.forEach((k, v) -> vars.input(k, copy(v)));
+        if (!params.mediaMarkers.isEmpty()) vars.markMedia("messages", params.mediaMarkers);
         vars.trusted("bos_token", bosToken).trusted("eos_token", eosToken);
         
-        List<Template.Part> parts = new ArrayList<>(variant.template.renderParts(vars, now));
-        if (addBos && !parts.isEmpty() && !bosToken.isEmpty()) {
+        List<Template.Part> parts = new ArrayList<>(variant.template.renderParts(vars, params.now != null ? params.now : ZonedDateTime.now()));
+        if (params.addBos && !parts.isEmpty() && !bosToken.isEmpty()) {
             Template.Part first = parts.getFirst();
             if (!first.fromInput() && first.text().startsWith(bosToken)) {
                 parts.set(0, new Template.Part(first.text().substring(bosToken.length()), false, false));
             }
         }
-        if (addEos && !parts.isEmpty() && !eosToken.isEmpty()) {
+        if (params.addEos && !parts.isEmpty() && !eosToken.isEmpty()) {
             Template.Part last = parts.getLast();
             if (!last.fromInput() && last.text().endsWith(eosToken)) {
                 parts.set(parts.size() - 1, new Template.Part(last.text().substring(0, last.text().length() - eosToken.length()), false, false));
             }
         }
-        parts.removeIf(p -> p.text().isEmpty());
+        // llama.cpp keeps empty parts from the messages, and so the split between them
         return parts;
     }
     

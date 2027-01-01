@@ -737,6 +737,36 @@ public class LlamaModel implements AutoCloseable {
     }
     
     /**
+     * Get a token's attributes, the {@code LLAMA_TOKEN_ATTR_*} flags of {@code llama.h}, such as 8 for a control token
+     * and 16 for a token the model's makers added
+     */
+    public int getTokenAttributes(int tokenId) {
+        ensureNotClosed();
+        requireValidToken(tokenId);
+        try {
+            return (int) LlamaBindings.llama_vocab_get_attr.invokeExact(vocabPtr, tokenId);
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read a token's attributes", t);
+        }
+    }
+    
+    /**
+     * Get a token's text as the vocabulary stores it. Unlike {@link #tokenToString}, a space can show as {@code Ġ} or
+     * {@code ▁}, the way the tokenizer writes it
+     */
+    public String getTokenText(int tokenId) {
+        ensureNotClosed();
+        requireValidToken(tokenId);
+        try {
+            MemorySegment text = (MemorySegment) LlamaBindings.llama_vocab_get_text.invokeExact(vocabPtr, tokenId);
+            String value = NativeMemoryUtils.readCString(text);
+            return value == null ? "" : value;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read a token's text", t);
+        }
+    }
+    
+    /**
      * Get the score the tokenizer gives a token
      */
     public float getTokenScore(int tokenId) {

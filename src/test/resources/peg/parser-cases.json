@@ -1,0 +1,1901 @@
+[
+ {
+  "parser": [
+   "chars",
+   "[\\n\\t\\\\]",
+   1,
+   -1
+  ],
+  "inputs": [
+   "\n",
+   "\t",
+   "\\",
+   " "
+  ]
+ },
+ {
+  "parser": [
+   "chars",
+   "[a\\-z]",
+   1,
+   -1
+  ],
+  "inputs": [
+   "a",
+   "-",
+   "z",
+   "b"
+  ]
+ },
+ {
+  "parser": [
+   "chars",
+   "[^a-c]",
+   0,
+   3
+  ],
+  "inputs": [
+   "xyz",
+   "abc",
+   "dxa"
+  ]
+ },
+ {
+  "parser": [
+   "chars",
+   "[\\x41-\\x43\\u00e9]",
+   1,
+   -1
+  ],
+  "inputs": [
+   "ABCé",
+   "é",
+   "D"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "hello"
+   ],
+   [
+    "opt",
+    [
+     "lit",
+     " world"
+    ]
+   ]
+  ],
+  "inputs": [
+   "hello world",
+   "hello",
+   "hello w"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "a"
+   ],
+   [
+    "peek",
+    [
+     "lit",
+     "b"
+    ]
+   ]
+  ],
+  "inputs": [
+   "ab",
+   "ac",
+   "a"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "a"
+   ],
+   [
+    "not",
+    [
+     "lit",
+     "b"
+    ]
+   ]
+  ],
+  "inputs": [
+   "ab",
+   "ac",
+   "a"
+  ]
+ },
+ {
+  "parser": [
+   "rep",
+   [
+    "lit",
+    "ab"
+   ],
+   2,
+   3
+  ],
+  "inputs": [
+   "ab",
+   "abab",
+   "ababab",
+   "abababab"
+  ]
+ },
+ {
+  "parser": [
+   "plus1",
+   [
+    "choice",
+    [
+     "lit",
+     "a"
+    ],
+    [
+     "lit",
+     "b"
+    ]
+   ]
+  ],
+  "inputs": [
+   "abba",
+   "c",
+   ""
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "any"
+   ],
+   [
+    "any"
+   ],
+   [
+    "end"
+   ]
+  ],
+  "inputs": [
+   "ü!",
+   "a",
+   "€",
+   "ÿ"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "hello"
+   ],
+   [
+    "space"
+   ],
+   [
+    "lit",
+    "world"
+   ]
+  ],
+  "inputs": [
+   "hello   world",
+   "helloworld",
+   "hello\n\tworld"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "\""
+   ],
+   [
+    "str",
+    "\""
+   ],
+   [
+    "lit",
+    "\""
+   ]
+  ],
+  "inputs": [
+   "\"a\\\"b\"",
+   "\"\\u00e9x\"",
+   "\"bad\\q\"",
+   "\"tail\\"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "'"
+   ],
+   [
+    "str",
+    "'"
+   ],
+   [
+    "lit",
+    "'"
+   ]
+  ],
+  "inputs": [
+   "'it\\'s'",
+   "'x'"
+  ]
+ },
+ {
+  "parser": [
+   "json"
+  ],
+  "inputs": [
+   "{\"a\": [1, 2.5e-3, true, null, \"x\"], \"b\": {}}",
+   "[]",
+   "-0",
+   "01",
+   "{\"a\":",
+   "\"\\ud83d\""
+  ]
+ },
+ {
+  "parser": [
+   "python_value"
+  ],
+  "inputs": [
+   "{'a': [1, True, None], \"b\": 'x'}",
+   "[ ]",
+   "False"
+  ]
+ },
+ {
+  "parser": [
+   "marker"
+  ],
+  "inputs": [
+   "<tag>",
+   "[TAG]",
+   "<x",
+   "[y"
+  ]
+ },
+ {
+  "parser": [
+   "quoted"
+  ],
+  "inputs": [
+   "\"dq\"",
+   "'sq'",
+   "'open"
+  ]
+ },
+ {
+  "parser": [
+   "json_member",
+   "key",
+   [
+    "json"
+   ]
+  ],
+  "inputs": [
+   "\"key\": 1",
+   "\"key\":{\"x\":2}"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "tag",
+    "a",
+    [
+     "until",
+     "</tag>"
+    ]
+   ],
+   [
+    "lit",
+    "</tag>"
+   ]
+  ],
+  "inputs": [
+   "abc</tag>",
+   "ab</ta",
+   "abc",
+   "</tag>"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "tag",
+    "a",
+    [
+     "until",
+     "\n</parameter>\n"
+    ]
+   ],
+   [
+    "rest"
+   ]
+  ],
+  "inputs": [
+   "x\n</parameter>\ny",
+   "x\n</para",
+   "x\n</parameter"
+  ]
+ },
+ {
+  "parser": [
+   "until",
+   "<｜DSML｜"
+  ],
+  "inputs": [
+   "hi<｜DSML｜",
+   "hi<｜DS",
+   "日本語"
+  ]
+ },
+ {
+  "parser": [
+   "until_one_of",
+   [
+    "ab",
+    "cd",
+    "ef"
+   ]
+  ],
+  "inputs": [
+   "xxcdyy",
+   "xa",
+   "xxe"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "tag",
+    "t",
+    [
+     "until_p",
+     [
+      "choice",
+      [
+       "seq",
+       [
+        "lit",
+        "a"
+       ],
+       [
+        "lit",
+        "b"
+       ]
+      ],
+      [
+       "lit",
+       "cd"
+      ]
+     ]
+    ]
+   ],
+   [
+    "rest"
+   ]
+  ],
+  "inputs": [
+   "zzabq",
+   "zzcd",
+   "zza"
+  ]
+ },
+ {
+  "parser": [
+   "until_p",
+   [
+    "tag",
+    "open",
+    [
+     "seq",
+     [
+      "lit",
+      "a"
+     ],
+     [
+      "atomic",
+      [
+       "lit",
+       "b"
+      ]
+     ]
+    ]
+   ]
+  ],
+  "inputs": [
+   "xxab",
+   "xxa"
+  ]
+ },
+ {
+  "parser": [
+   "until_p",
+   [
+    "seq",
+    [
+     "lit",
+     "a"
+    ],
+    [
+     "choice",
+     [
+      "lit",
+      "b"
+     ],
+     [
+      "lit",
+      "d"
+     ]
+    ]
+   ]
+  ],
+  "inputs": [
+   "qad",
+   "qab",
+   "qac"
+  ]
+ },
+ {
+  "parser": [
+   "until_p",
+   [
+    "seq",
+    [
+     "lit",
+     "a"
+    ],
+    [
+     "space"
+    ]
+   ]
+  ],
+  "inputs": [
+   "x"
+  ]
+ },
+ {
+  "parser": [
+   "through",
+   [
+    "until",
+    "</tag>"
+   ],
+   [
+    [
+     [
+      "lit",
+      "</tag>"
+     ],
+     null
+    ]
+   ],
+   false
+  ],
+  "inputs": [
+   "abc</tag>",
+   "abc</ta",
+   "abc"
+  ]
+ },
+ {
+  "parser": [
+   "through",
+   [
+    "eps"
+   ],
+   [
+    [
+     [
+      "lit",
+      "ab"
+     ],
+     null
+    ],
+    [
+     [
+      "lit",
+      "cd"
+     ],
+     null
+    ],
+    [
+     [
+      "lit",
+      "ef"
+     ],
+     null
+    ]
+   ],
+   false
+  ],
+  "inputs": [
+   "ab",
+   "cd",
+   "xx"
+  ]
+ },
+ {
+  "parser": [
+   "through",
+   [
+    "eps"
+   ],
+   [
+    [
+     [
+      "lit",
+      "ab"
+     ],
+     [
+      "lit",
+      "x"
+     ]
+    ],
+    [
+     [
+      "lit",
+      "ab"
+     ],
+     [
+      "lit",
+      "y"
+     ]
+    ]
+   ],
+   false
+  ],
+  "inputs": [
+   "abx"
+  ]
+ },
+ {
+  "parser": [
+   "through",
+   [
+    "eps"
+   ],
+   [
+    [
+     [
+      "lit",
+      "ab"
+     ],
+     [
+      "lit",
+      "x"
+     ]
+    ],
+    [
+     [
+      "lit",
+      "cd"
+     ],
+     null
+    ]
+   ],
+   false
+  ],
+  "inputs": [
+   "abx",
+   "cd",
+   "aby"
+  ]
+ },
+ {
+  "parser": [
+   "through",
+   [
+    "eps"
+   ],
+   [
+    [
+     [
+      "lit",
+      "ab"
+     ],
+     [
+      "lit",
+      "x"
+     ]
+    ]
+   ],
+   true
+  ],
+  "inputs": [
+   "abx",
+   ""
+  ]
+ },
+ {
+  "parser": [
+   "through",
+   [
+    "tag",
+    "c",
+    [
+     "until",
+     "ab"
+    ]
+   ],
+   [
+    [
+     [
+      "lit",
+      "ab"
+     ],
+     [
+      "lit",
+      "x"
+     ]
+    ]
+   ],
+   true
+  ],
+  "inputs": [
+   "qqabx",
+   "qq",
+   "qqa"
+  ]
+ },
+ {
+  "parser": [
+   "through",
+   [
+    "eps"
+   ],
+   [
+    [
+     [
+      "lit",
+      "xab"
+     ],
+     [
+      "lit",
+      "1"
+     ]
+    ],
+    [
+     [
+      "lit",
+      "ab"
+     ],
+     [
+      "lit",
+      "2"
+     ]
+    ]
+   ],
+   false
+  ],
+  "inputs": [
+   "xab1",
+   "ab2",
+   "xab2"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "until_p",
+    [
+     "choice",
+     [
+      "lit",
+      "ab"
+     ],
+     [
+      "lit",
+      "cd"
+     ]
+    ]
+   ],
+   [
+    "choice",
+    [
+     "trigger",
+     "one",
+     [
+      "lit",
+      "ab"
+     ],
+     [
+      "lit",
+      "x"
+     ]
+    ],
+    [
+     "trigger",
+     "two",
+     [
+      "lit",
+      "cd"
+     ],
+     [
+      "lit",
+      "y"
+     ]
+    ]
+   ]
+  ],
+  "inputs": [
+   "zzabx",
+   "cdy",
+   "zzab"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "until",
+    "<tool>"
+   ],
+   [
+    "trigger",
+    "tool",
+    [
+     "seq",
+     [
+      "lit",
+      "<tool>"
+     ],
+     [
+      "space"
+     ]
+    ],
+    [
+     "seq",
+     [
+      "json"
+     ],
+     [
+      "lit",
+      "</tool>"
+     ]
+    ]
+   ]
+  ],
+  "inputs": [
+   "hi <tool> {\"a\":1}</tool>"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "rule",
+    "plain",
+    [
+     "json"
+    ],
+    true
+   ],
+   [
+    "end"
+   ]
+  ],
+  "inputs": [
+   "{}"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "rule",
+    "t1",
+    [
+     "lit",
+     "a"
+    ],
+    true
+   ],
+   [
+    "rule",
+    "t2",
+    [
+     "lit",
+     "b"
+    ],
+    true
+   ]
+  ],
+  "inputs": [
+   "ab"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "until_p",
+    [
+     "seq",
+     [
+      "tok",
+      "<a>"
+     ],
+     [
+      "lit",
+      "x"
+     ]
+    ]
+   ],
+   [
+    "trigger",
+    "tool",
+    [
+     "seq",
+     [
+      "tok",
+      "<a>"
+     ],
+     [
+      "lit",
+      "x"
+     ]
+    ],
+    [
+     "tok",
+     "<b>"
+    ]
+   ]
+  ],
+  "inputs": [
+   [
+    [
+     "hi ",
+     -1
+    ],
+    [
+     "<a>",
+     5
+    ],
+    [
+     "x",
+     -1
+    ],
+    [
+     "<b>",
+     6
+    ]
+   ],
+   "hi <a>x<b>",
+   [
+    [
+     "<a>",
+     5
+    ],
+    [
+     "y",
+     -1
+    ]
+   ]
+  ],
+  "tokens": {
+   "<a>": 5,
+   "<b>": 6,
+   "<c>": 9,
+   "<d>": 10
+  }
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "toks",
+    [
+     "<a>",
+     "<b>"
+    ],
+    false
+   ],
+   [
+    "toks",
+    [
+     "<a>",
+     "<b>"
+    ],
+    true
+   ]
+  ],
+  "inputs": [
+   [
+    [
+     "<a>",
+     5
+    ],
+    [
+     "<c>",
+     9
+    ]
+   ],
+   [
+    [
+     "<b>",
+     6
+    ],
+    [
+     "<a>",
+     5
+    ]
+   ],
+   [
+    [
+     "<a>",
+     5
+    ],
+    [
+     "zz",
+     77
+    ]
+   ]
+  ],
+  "tokens": {
+   "<a>": 5,
+   "<b>": 6,
+   "<c>": 9,
+   "<d>": 10
+  }
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "toks",
+    [
+     "<c>",
+     "<d>",
+     "<a>",
+     "<b>"
+    ],
+    true
+   ],
+   [
+    "end"
+   ]
+  ],
+  "inputs": [
+   [
+    [
+     "q",
+     3
+    ]
+   ]
+  ],
+  "tokens": {
+   "<a>": 5,
+   "<b>": 6,
+   "<c>": 9,
+   "<d>": 10
+  }
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "tok",
+    "<a>"
+   ],
+   [
+    "tok",
+    "<zz>"
+   ]
+  ],
+  "inputs": [
+   [
+    [
+     "<a>",
+     5
+    ],
+    [
+     "<zz>",
+     -1
+    ]
+   ]
+  ],
+  "tokens": {
+   "<a>": 5,
+   "<b>": 6,
+   "<c>": 9,
+   "<d>": 10
+  }
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "tag",
+    "c",
+    [
+     "until_p",
+     [
+      "tok",
+      "<b>"
+     ]
+    ]
+   ],
+   [
+    "tok",
+    "<b>"
+   ]
+  ],
+  "inputs": [
+   [
+    [
+     "x",
+     1
+    ],
+    [
+     "<b>",
+     6
+    ]
+   ],
+   [
+    [
+     "x<b>",
+     -1
+    ]
+   ],
+   "x<b>"
+  ],
+  "tokens": {
+   "<a>": 5,
+   "<b>": 6,
+   "<c>": 9,
+   "<d>": 10
+  }
+ },
+ {
+  "parser": [
+   "plus1",
+   [
+    "choice",
+    [
+     "lit",
+     "a"
+    ],
+    [
+     "lit",
+     "b"
+    ]
+   ]
+  ],
+  "inputs": [
+   "ab"
+  ]
+ },
+ {
+  "parser": [
+   "plus1",
+   [
+    "rule",
+    "digit",
+    [
+     "chars",
+     "[0-9]",
+     1,
+     1
+    ]
+   ]
+  ],
+  "inputs": [
+   "123"
+  ]
+ },
+ {
+  "parser": [
+   "lit",
+   "hello\nworld\n!"
+  ],
+  "inputs": [
+   "hello\nworld\n!"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "hello"
+   ],
+   [
+    "space"
+   ],
+   [
+    "lit",
+    "world"
+   ]
+  ],
+  "inputs": [
+   "hello world"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "hello"
+   ],
+   [
+    "rule",
+    "child",
+    [
+     "lit",
+     " world"
+    ]
+   ]
+  ],
+  "inputs": [
+   "hello world"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "a"
+   ],
+   [
+    "tag",
+    "t",
+    [
+     "choice",
+     [
+      "lit",
+      "b"
+     ],
+     [
+      "lit",
+      "c"
+     ]
+    ]
+   ]
+  ],
+  "inputs": [
+   "ab"
+  ]
+ },
+ {
+  "parser": [
+   "choice",
+   [
+    "tag",
+    "t",
+    [
+     "seq",
+     [
+      "lit",
+      "a"
+     ],
+     [
+      "lit",
+      "b"
+     ]
+    ]
+   ],
+   [
+    "lit",
+    "c"
+   ]
+  ],
+  "inputs": [
+   "ab",
+   "c"
+  ]
+ },
+ {
+  "parser": [
+   "plus1",
+   [
+    "atomic",
+    [
+     "choice",
+     [
+      "lit",
+      "a"
+     ],
+     [
+      "lit",
+      "b"
+     ]
+    ]
+   ]
+  ],
+  "inputs": [
+   "ab"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "hello"
+   ],
+   [
+    "gbnf",
+    [
+     "lit",
+     "world"
+    ],
+    ""
+   ]
+  ],
+  "inputs": [
+   "helloworld"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "a"
+   ],
+   [
+    "gbnf",
+    [
+     "choice",
+     [
+      "lit",
+      "b"
+     ],
+     [
+      "lit",
+      "c"
+     ]
+    ],
+    ""
+   ],
+   [
+    "lit",
+    "d"
+   ]
+  ],
+  "inputs": [
+   "abd"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "a"
+   ],
+   [
+    "tag",
+    "t",
+    [
+     "gbnf",
+     [
+      "lit",
+      "b"
+     ],
+     ""
+    ]
+   ]
+  ],
+  "inputs": [
+   "ab"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "a"
+   ],
+   [
+    "gbnf",
+    [
+     "lit",
+     "b"
+    ],
+    "[a-z]+"
+   ]
+  ],
+  "inputs": [
+   "ab"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "x"
+   ],
+   [
+    "tag",
+    "outer",
+    [
+     "atomic",
+     [
+      "choice",
+      [
+       "lit",
+       "a"
+      ],
+      [
+       "lit",
+       "b"
+      ]
+     ]
+    ]
+   ]
+  ],
+  "inputs": [
+   "xa"
+  ]
+ },
+ {
+  "parser": [
+   "rule_fn",
+   "expr",
+   [
+    "seq",
+    [
+     "lit",
+     "("
+    ],
+    [
+     "opt",
+     [
+      "ref",
+      "expr"
+     ]
+    ],
+    [
+     "lit",
+     ")"
+    ]
+   ]
+  ],
+  "inputs": [
+   "(())",
+   "((",
+   "(()"
+  ]
+ },
+ {
+  "parser": [
+   "rule_fn",
+   "deep",
+   [
+    "choice",
+    [
+     "seq",
+     [
+      "lit",
+      "["
+     ],
+     [
+      "ref",
+      "deep"
+     ],
+     [
+      "lit",
+      "]"
+     ]
+    ],
+    [
+     "lit",
+     "x"
+    ]
+   ]
+  ],
+  "inputs": [
+   "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[x]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+  ],
+  "prefixes": false
+ },
+ {
+  "parser": [
+   "schema",
+   [
+    "json"
+   ],
+   "args",
+   {
+    "type": "object",
+    "properties": {
+     "n": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "n"
+    ]
+   },
+   false
+  ],
+  "inputs": [
+   "{\"n\": 3}"
+  ]
+ },
+ {
+  "parser": [
+   "schema",
+   [
+    "until",
+    "<"
+   ],
+   "val",
+   {
+    "type": "string"
+   },
+   true
+  ],
+  "inputs": [
+   "free text<"
+  ]
+ },
+ {
+  "parser": [
+   "schema",
+   [
+    "until",
+    "<"
+   ],
+   "val",
+   {
+    "type": "integer"
+   },
+   true
+  ],
+  "inputs": [
+   "12<"
+  ]
+ },
+ {
+  "parser": [
+   "rep",
+   [
+    "chars",
+    "[a-z]",
+    1,
+    1
+   ],
+   0,
+   1
+  ],
+  "inputs": [
+   "a"
+  ]
+ },
+ {
+  "parser": [
+   "rep",
+   [
+    "chars",
+    "[a-z]",
+    1,
+    1
+   ],
+   2,
+   -1
+  ],
+  "inputs": [
+   "ab"
+  ]
+ },
+ {
+  "parser": [
+   "rep",
+   [
+    "chars",
+    "[a-z]",
+    1,
+    1
+   ],
+   3,
+   3
+  ],
+  "inputs": [
+   "abc"
+  ]
+ },
+ {
+  "parser": [
+   "rep",
+   [
+    "chars",
+    "[a-z]",
+    1,
+    1
+   ],
+   2,
+   4
+  ],
+  "inputs": [
+   "abc"
+  ]
+ },
+ {
+  "parser": [
+   "chars",
+   "[a-z]",
+   2,
+   5
+  ],
+  "inputs": [
+   "abc"
+  ]
+ },
+ {
+  "parser": [
+   "safe",
+   "chunk",
+   "<x>",
+   [
+    "seq",
+    [
+     "lit",
+     "<x>"
+    ],
+    [
+     "tag",
+     "t",
+     [
+      "until",
+      "</x>"
+     ]
+    ],
+    [
+     "lit",
+     "</x>"
+    ]
+   ]
+  ],
+  "inputs": [
+   "a b<x>in</x>c<",
+   "<x>q"
+  ]
+ },
+ {
+  "parser": [
+   "safe",
+   "chunk",
+   "",
+   [
+    "lit",
+    "!"
+   ]
+  ],
+  "inputs": [
+   "ab!c"
+  ]
+ },
+ {
+  "parser": [
+   "permute",
+   "perm",
+   [
+    [
+     "lit",
+     "a"
+    ],
+    [
+     "lit",
+     "b"
+    ],
+    [
+     "lit",
+     "c"
+    ]
+   ]
+  ],
+  "inputs": [
+   "abc",
+   "cba",
+   "bac",
+   "aab",
+   "ab"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "prefix",
+    "<tool_call>name",
+    "name"
+   ],
+   [
+    "rest"
+   ]
+  ],
+  "inputs": [
+   "<tool_call>xx"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "optspace",
+    "\n<tool>\n"
+   ],
+   [
+    "rest"
+   ]
+  ],
+  "inputs": [
+   "<tool>",
+   "\n<tool>\nq",
+   " <tool>"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "opt",
+    [
+     "seq",
+     [
+      "lit",
+      "<think>"
+     ],
+     [
+      "reasoning",
+      [
+       "until",
+       "</think>"
+      ]
+     ],
+     [
+      "lit",
+      "</think>"
+     ]
+    ]
+   ],
+   [
+    "content",
+    [
+     "rest"
+    ]
+   ]
+  ],
+  "inputs": [
+   "<think>  \n</think>hi",
+   "<think>deep</think>x",
+   "<think>part"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "content",
+    [
+     "until",
+     "<call>"
+    ]
+   ],
+   [
+    "star",
+    [
+     "seq",
+     [
+      "lit",
+      "<call>"
+     ],
+     [
+      "tool",
+      [
+       "seq",
+       [
+        "tool_open",
+        [
+         "seq",
+         [
+          "lit",
+          "<fn="
+         ],
+         [
+          "tool_name",
+          [
+           "until",
+           ">"
+          ]
+         ],
+         [
+          "lit",
+          ">"
+         ]
+        ]
+       ],
+       [
+        "tool_args",
+        [
+         "star",
+         [
+          "tool_arg",
+          [
+           "seq",
+           [
+            "tool_arg_open",
+            [
+             "lit",
+             "<p="
+            ]
+           ],
+           [
+            "tool_arg_name",
+            [
+             "until",
+             ">"
+            ]
+           ],
+           [
+            "lit",
+            ">"
+           ],
+           [
+            "choice",
+            [
+             "tool_arg_string_value",
+             [
+              "seq",
+              [
+               "peek",
+               [
+                "lit",
+                "s:"
+               ]
+              ],
+              [
+               "lit",
+               "s:"
+              ],
+              [
+               "until",
+               "</p>"
+              ]
+             ]
+            ],
+            [
+             "tool_arg_value",
+             [
+              "until",
+              "</p>"
+             ]
+            ]
+           ],
+           [
+            "tool_arg_close",
+            [
+             "lit",
+             "</p>"
+            ]
+           ]
+          ]
+         ]
+        ]
+       ],
+       [
+        "tool_close",
+        [
+         "lit",
+         "</fn>"
+        ]
+       ]
+      ]
+     ],
+     [
+      "lit",
+      "</call>"
+     ]
+    ]
+   ]
+  ],
+  "inputs": [
+   "pre<call><fn=get><p=city>s:Paris</p><p=n>[1, 'a', True]</p></fn></call>",
+   "<call><fn=x><p= a >s:</p></fn></call>",
+   "<call><fn=y><p=k>{'a': None}</p></fn></call><call><fn=z></fn></call>"
+  ]
+ },
+ {
+  "parser": [
+   "seq",
+   [
+    "lit",
+    "<c>"
+   ],
+   [
+    "tool",
+    [
+     "seq",
+     [
+      "tool_open",
+      [
+       "lit",
+       "{"
+      ]
+     ],
+     [
+      "tool_id",
+      [
+       "seq",
+       [
+        "lit",
+        "\""
+       ],
+       [
+        "str",
+        "\""
+       ],
+       [
+        "lit",
+        "\""
+       ]
+      ]
+     ],
+     [
+      "lit",
+      ","
+     ],
+     [
+      "tool_name",
+      [
+       "until",
+       "|"
+      ]
+     ],
+     [
+      "lit",
+      "|"
+     ],
+     [
+      "tool_args",
+      [
+       "json"
+      ]
+     ],
+     [
+      "tool_close",
+      [
+       "lit",
+       "}"
+      ]
+     ]
+    ]
+   ]
+  ],
+  "inputs": [
+   "<c>{\"id7\",fn|{\"a\": {\"b\": 1}}}",
+   "<c>{\"i\",fn|{\"a\": {\"b\""
+  ]
+ }
+]

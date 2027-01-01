@@ -221,6 +221,7 @@ public class LlamaBindings {
     public static final MethodHandle llama_vocab_eot;
     public static final MethodHandle llama_vocab_is_eog;
     public static final MethodHandle llama_vocab_get_attr;
+    public static final MethodHandle llama_vocab_get_text;
     
     // ============================================================================
     // VOCAB
@@ -453,6 +454,10 @@ public class LlamaBindings {
             
             llama_vocab_get_attr = bind("llama_vocab_get_attr",
                     FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
+            );
+            
+            llama_vocab_get_text = bind("llama_vocab_get_text",
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
             );
             
             llama_vocab_is_eog = bind("llama_vocab_is_eog",

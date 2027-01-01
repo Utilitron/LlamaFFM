@@ -7,51 +7,160 @@ import java.util.*;
 /**
  * A JSON schema, reduced to the parts that {@link JsonSchemaGrammar} can turn into a grammar. A port of llama.cpp's
  * {@code common/json-schema.cpp}.
+ * <p>
+ * The chat parsers read it to decide how a tool argument is written. Its nodes are built once and must not be changed.
  */
-final class JsonSchema {
+public final class JsonSchema {
     
     static final int RECURSIVE_LIMIT = 128;
     
-    enum Kind { ANY, REF, ANY_OF, ALL_OF, CONST, ENUM, NULL, BOOLEAN, NUMBER, INTEGER, STRING, ARRAY, TUPLE, OBJECT }
+    public enum Kind { ANY, REF, ANY_OF, ALL_OF, CONST, ENUM, NULL, BOOLEAN, NUMBER, INTEGER, STRING, ARRAY, TUPLE, OBJECT }
     
-    enum Format { NONE, UUID, DATE, TIME, DATE_TIME }
+    public enum Format { NONE, UUID, DATE, TIME, DATE_TIME }
     
-    /** One part of a schema. Only the fields of its kind are used */
-    static final class Node {
-        final Kind kind;
+    /** The JSON types that a value can have */
+    public enum ValueType { NULL, BOOLEAN, NUMBER, INTEGER, STRING, ARRAY, OBJECT }
+    
+    /** One part of a schema. Only the fields of its kind are used, and none may be changed */
+    public static final class Node {
+        public final Kind kind;
         // REF
-        String ref;
-        Node target;
+        public String ref;
+        public Node target;
         // ANY_OF, ALL_OF, TUPLE
-        final List<Node> children = new ArrayList<>();
+        public final List<Node> children = new ArrayList<>();
         // CONST
-        Object value;
+        public Object value;
         // ENUM
-        final List<Object> values = new ArrayList<>();
+        public final List<Object> values = new ArrayList<>();
         // INTEGER, bounds included
-        long minimum = Long.MIN_VALUE;
-        long maximum = Long.MAX_VALUE;
+        public long minimum = Long.MIN_VALUE;
+        public long maximum = Long.MAX_VALUE;
         // STRING
-        String pattern = "";
-        Format format = Format.NONE;
-        int minLength = 0;
-        int maxLength = -1;
+        public String pattern = "";
+        public Format format = Format.NONE;
+        public int minLength = 0;
+        public int maxLength = -1;
         // ARRAY
-        Node items;
-        int minItems = 0;
-        int maxItems = -1;
+        public Node items;
+        public int minItems = 0;
+        public int maxItems = -1;
         // OBJECT
-        final List<Property> properties = new ArrayList<>();
-        Node additionalProperties;
+        public final List<Property> properties = new ArrayList<>();
+        public Node additionalProperties;
         
         Node(Kind kind) {
             this.kind = kind;
         }
+        
+        /** The types a matching value can have, through any branch. A cycle of references adds none */
+        public EnumSet<ValueType> valueTypes() {
+            return valueTypes(this, new HashSet<>(), new int[1]);
+        }
+        
+        /** Whether a matching value may be a string, through any branch. A cycle of references is taken as no */
+        public boolean mayBeString() {
+            return mayBeString(this, new HashSet<>(), new int[1]);
+        }
+        
+        private static void enter(int[] depth) {
+            if (++depth[0] > RECURSIVE_LIMIT) throw new IllegalArgumentException("JSON schema is nested more than " + RECURSIVE_LIMIT + " levels deep");
+        }
+        
+        private static EnumSet<ValueType> valueTypes(Node s, Set<Node> visited, int[] depth) {
+            enter(depth);
+            try {
+                return switch (s.kind) {
+                    case ANY -> EnumSet.allOf(ValueType.class);
+                    case NULL -> EnumSet.of(ValueType.NULL);
+                    case BOOLEAN -> EnumSet.of(ValueType.BOOLEAN);
+                    case NUMBER -> EnumSet.of(ValueType.NUMBER, ValueType.INTEGER);
+                    case INTEGER -> EnumSet.of(ValueType.INTEGER);
+                    case STRING -> EnumSet.of(ValueType.STRING);
+                    case ARRAY, TUPLE -> EnumSet.of(ValueType.ARRAY);
+                    case OBJECT -> EnumSet.of(ValueType.OBJECT);
+                    case CONST -> EnumSet.of(typeOf(s.value));
+                    case ENUM -> {
+                        EnumSet<ValueType> types = EnumSet.noneOf(ValueType.class);
+                        for (Object value : s.values) types.add(typeOf(value));
+                        yield types;
+                    }
+                    case REF -> {
+                        if (s.target == null || !visited.add(s.target)) yield EnumSet.noneOf(ValueType.class);
+                        EnumSet<ValueType> types = valueTypes(s.target, visited, depth);
+                        visited.remove(s.target);
+                        yield types;
+                    }
+                    case ANY_OF -> {
+                        EnumSet<ValueType> types = EnumSet.noneOf(ValueType.class);
+                        for (Node child : s.children) types.addAll(valueTypes(child, visited, depth));
+                        yield types;
+                    }
+                    case ALL_OF -> {
+                        EnumSet<ValueType> types = EnumSet.allOf(ValueType.class);
+                        for (Node child : s.children) types.retainAll(valueTypes(child, visited, depth));
+                        yield types;
+                    }
+                };
+            } finally {
+                depth[0]--;
+            }
+        }
+        
+        private static boolean mayBeString(Node s, Set<Node> visited, int[] depth) {
+            enter(depth);
+            try {
+                switch (s.kind) {
+                    case STRING:
+                        return true;
+                    case CONST:
+                        return s.value instanceof String;
+                    case ENUM:
+                        for (Object value : s.values) if (value instanceof String) return true;
+                        return false;
+                    case REF: {
+                        if (s.target == null || !visited.add(s.target)) return false;
+                        boolean result = mayBeString(s.target, visited, depth);
+                        visited.remove(s.target);
+                        return result;
+                    }
+                    case ANY_OF:
+                        for (Node child : s.children) if (mayBeString(child, visited, depth)) return true;
+                        return false;
+                    case ALL_OF: {
+                        // every child must allow a string, an any child constrains nothing
+                        boolean anyString = false;
+                        for (Node child : s.children) {
+                            if (child.kind == Kind.ANY) continue;
+                            if (!mayBeString(child, visited, depth)) return false;
+                            anyString = true;
+                        }
+                        return anyString;
+                    }
+                    default:
+                        return false;
+                }
+            } finally {
+                depth[0]--;
+            }
+        }
+        
+        private static ValueType typeOf(Object value) {
+            if (value == Json.NULL || value == null) return ValueType.NULL;
+            if (value instanceof Boolean) return ValueType.BOOLEAN;
+            if (value instanceof Long) return ValueType.INTEGER;
+            if (value instanceof Number) return ValueType.NUMBER;
+            if (value instanceof String) return ValueType.STRING;
+            if (value instanceof List<?>) return ValueType.ARRAY;
+            return ValueType.OBJECT;
+        }
     }
     
-    record Property(String name, Node schema, boolean required) {}
+    /** A property of an object schema */
+    public record Property(String name, Node schema, boolean required) {}
     
-    final Node root;
+    /** The schema's top node */
+    public final Node root;
     
     private final Object json;
     private final Map<String, Node> refs = new HashMap<>();
@@ -68,7 +177,7 @@ final class JsonSchema {
     /**
      * @throws IllegalArgumentException if the schema uses something that the grammar cannot express
      */
-    static JsonSchema of(Object json) {
+    public static JsonSchema of(Object json) {
         return new JsonSchema(json);
     }
     
