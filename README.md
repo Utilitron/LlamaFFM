@@ -284,6 +284,17 @@ LlamaSampler.SamplerConfig lessRepetitive = LlamaSampler.SamplerConfig.builder()
 
 In 1.1.0, a grammar can also start partway through the output, for example at a tool call: `LlamaGrammar.startingAt(gbnf, "<tool_call>")`.
 
+**JSON schemas (1.1.0)** make the model write only JSON that matches them:
+
+```java
+String schema = """
+    {"type": "object", "properties": {"name": {"type": "string"}, "age": {"type": "integer", "minimum": 0}},
+     "required": ["name", "age"]}""";
+SamplerConfig config = SamplerConfig.builder().grammar(LlamaGrammar.fromJsonSchema(schema)).build();
+```
+
+`ModelConfig.jsonSchema(schema)` does the same for every generation with the model. `JsonSchemaGrammar` turns a schema into the grammar, as llama.cpp does, and `Json` reads and writes JSON without any dependency.
+
 ### Saving and Restoring Text (1.1.0)
 
 `ContextStateIO` keeps a processed prompt, so it doesn't have to be processed again, even after a restart. The 0 is the sequence, which only changes if you use several:
@@ -376,6 +387,28 @@ To stop a long prompt while the model is still reading it, set a check on the co
 ```java
 context.setAbortCheck(() -> cancelled.get());
 ```
+
+### Speculative Decoding (1.1.0)
+
+A drafter guesses the next few tokens, and the model checks all of them in one pass, so it writes several tokens for the cost of about one. The text is the same as without a drafter, because the model keeps only the guesses it would have picked itself.
+
+```java
+GenerationSession session = GenerationSession.builder()
+        .model(model).context(context)
+        .drafter(new NgramDrafter(), 16)   // at most 16 guesses at a time
+        .build();
+```
+
+`NgramDrafter` copies what followed the last few tokens earlier in the text. It needs no second model and helps most when the answer repeats the prompt, as in editing code. `DraftModelDrafter` asks a small model with the same vocabulary, such as Qwen2.5 0.5B for a larger Qwen2.5:
+
+```java
+try (LlamaModel small = new LlamaModel("qwen2.5-0.5b-instruct-q4_k_m.gguf", config);
+     DraftModelDrafter drafter = new DraftModelDrafter(small, model, 4096)) {
+    // use .drafter(drafter, 16)
+}
+```
+
+The 4096 is the draft model's context size. Another constructor takes a whole `ModelConfig` and how sure the draft model must be to keep guessing, 0.75 by default. Recurrent and hybrid models such as Mamba, encoder models, and sampling on the GPU can't be used with a drafter. On a CPU a draft model usually costs as much as it saves unless it is much smaller than the main model.
 
 ---
 
