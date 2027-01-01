@@ -428,7 +428,19 @@ session.prefill(prompt.tokenize(model));
 
 `tokenize` reads special tokens only in the template's own text, so a user who types `<|im_end|>` can't end their turn early. `template.getCaps()` tells what the template supports, such as tools or a system role. Where a template lacks something, LlamaFFM makes the same fixes as llama.cpp, such as joining the system message into the first user message. `ffm.llama.jinja.Template` renders any other Jinja template.
 
-LlamaFFM does not yet read tool calls and reasoning back out of the model's answer. It also lacks llama.cpp's own changes to the prompt for about 20 model families, such as GPT-OSS, Kimi K2 and Gemma 4, so the prompt for those can still differ from llama.cpp's.
+`LlmService.chat` does the rest, as llama.cpp's server does. The request's tools and JSON schema become a grammar, so the model writes a tool call or JSON in the template's own format, and the answer comes back with its content, reasoning and tool calls apart:
+
+```java
+LlmService.ChatResult result = llm.chat(name, request, SamplerConfig.greedy(), 0, delta -> {
+    System.out.print(delta.content());   // the answer without the template's markup
+    return true;
+});
+for (ToolCall call : result.message().toolCalls()) {
+    System.out.println(call.name() + " " + call.arguments());
+}
+```
+
+Send the tool's answer back with `Message.assistant("", result.message().toolCalls())` and `Message.tool(id, name, content)`. This works for the templates llama.cpp reads on its own, and for the 22 model families it has code for, such as DeepSeek, GPT-OSS, Kimi K2, Gemma 4, LFM2 and Ministral 3. `ChatPrompt.samplerGrammar(model)` and `ChatPrompt.parse` give the same with a `GenerationSession`.
 
 ---
 
@@ -447,6 +459,14 @@ try (MultimodalProjector projector = new MultimodalProjector(model, "mmproj-Smol
 ```
 
 Each marker in the text is replaced by the next image or audio. The prompt has to follow the model's own chat format. `Media.fromFile` reads JPEG, PNG, GIF, BMP, TGA and PNM images, and WAV, MP3 and FLAC audio. `Media.fromRgb` and `Media.fromAudio` take pixels or samples instead. `MultimodalProjector.capabilities(path)` tells what a projector file can do without loading it.
+
+Videos work with any model that sees. llama.cpp takes frames from the video, 4 a second by default, and writes the time between them in the format the model knows, such as Qwen3-VL's or LFM3's:
+
+```java
+Media video = Media.fromFile(projector, Path.of("clip.mp4"), VideoOptions.defaults().withFps(1));
+```
+
+llama.cpp reads videos with ffmpeg, which must be installed, with a `libmtmd` built with `MTMD_VIDEO`. `projector.supportsVideo()` tells whether it is. Without ffmpeg, pass your own `VideoDecoder` with `VideoOptions.withDecoder`, and llama.cpp asks it for the frames. The frames are read while the prompt is tokenized, so a video goes into one prompt only. `Media.probe(bytes, options)` tells what a file holds, and its size and length, without decoding it.
 
 Some models write down speech as it arrives, such as LFM3-Audio, Voxtral Realtime, Gemma 4 and VibeVoice ASR. `projector.supportsAudioStream()` tells whether a projector can. `LiveTranscriber` runs it as llama.cpp's server does:
 

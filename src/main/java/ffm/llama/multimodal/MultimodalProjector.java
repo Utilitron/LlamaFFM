@@ -146,6 +146,23 @@ public final class MultimodalProjector implements AutoCloseable {
         }
     }
     
+    /**
+     * @return whether llama.cpp can read videos for this projector with ffmpeg: it has vision, and libmtmd is built with
+     * {@code MTMD_VIDEO}. With a {@link VideoDecoder} of the application's own, any projector with vision reads videos
+     * @throws UnsupportedOperationException if libmtmd is older than b13741
+     */
+    public boolean supportsVideo() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment caps = (MemorySegment) MtmdBindings.mtmd_helper_get_capabilities.invokeExact(
+                    (SegmentAllocator) arena, model.ptr(), ptr());
+            return caps.get(ValueLayout.JAVA_BOOLEAN, 3);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException(t);
+        }
+    }
+    
     /** @return the sample rate that audio must have, for example 16000, or -1 if the projector has no audio */
     public int getAudioSampleRate() {
         try {
@@ -179,6 +196,7 @@ public final class MultimodalProjector implements AutoCloseable {
         if (markers != media.size()) {
             throw new IllegalArgumentException("The text has " + markers + " markers (" + getMarker() + ") but " + media.size() + " media were given");
         }
+        for (Media item : media) item.markUsed();
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment chunks = (MemorySegment) MtmdBindings.mtmd_input_chunks_init.invokeExact();
             MemorySegment input = arena.allocate(MtmdBindings.INPUT_TEXT);

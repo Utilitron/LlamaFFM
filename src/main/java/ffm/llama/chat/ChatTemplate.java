@@ -1,6 +1,7 @@
 package ffm.llama.chat;
 
 import ffm.llama.chat.peg.PegArena;
+import ffm.llama.chat.peg.PegTokens;
 import ffm.llama.grammar.JsonSchemaGrammar;
 import ffm.llama.jinja.Template;
 import ffm.llama.jinja.TemplateCaps;
@@ -37,15 +38,15 @@ public final class ChatTemplate {
     private static final class Variant {
         final Template template;
         final TemplateCaps caps;
-        /** The name of the llama.cpp dialect that reads the template, or null */
-        final String dialect;
+        /** The llama.cpp dialect that reads the template, or null */
+        final Dialect dialect;
         /** The analysis, or the exception that ended it, once it has run */
         volatile Object analysis;
         
         Variant(Template template, TemplateCaps caps) {
             this.template = template;
-            this.caps = caps;
             this.dialect = Dialects.detect(template.getSource());
+            this.caps = dialect != null ? dialect.adjustCaps(caps) : caps;
         }
         
         static Variant of(String source) {
@@ -73,6 +74,8 @@ public final class ChatTemplate {
         boolean addBos;
         boolean addEos;
         List<String> mediaMarkers = List.of();
+        /** The model's special tokens, which the parser matches as tokens */
+        PegTokens specials = PegTokens.NONE;
         
         boolean hasContinuation() {
             return continuation != ChatRequest.Continuation.NONE && continueMsg != null && !isEmpty(continueMsg);
@@ -95,6 +98,7 @@ public final class ChatTemplate {
             c.addBos = addBos;
             c.addEos = addEos;
             c.mediaMarkers = mediaMarkers;
+            c.specials = specials;
             return c;
         }
     }
@@ -110,14 +114,16 @@ public final class ChatTemplate {
     private final String eosToken;
     private final boolean addBos;
     private final boolean addEos;
+    private final PegTokens specials;
     
-    private ChatTemplate(Variant main, Variant toolUse, String bosToken, String eosToken, boolean addBos, boolean addEos) {
+    private ChatTemplate(Variant main, Variant toolUse, String bosToken, String eosToken, boolean addBos, boolean addEos, PegTokens specials) {
         this.main = main;
         this.toolUse = toolUse;
         this.bosToken = bosToken;
         this.eosToken = eosToken;
         this.addBos = addBos;
         this.addEos = addEos;
+        this.specials = specials;
     }
     
     /**
@@ -129,7 +135,7 @@ public final class ChatTemplate {
      * @throws ffm.llama.jinja.TemplateException if the template is not valid
      */
     public static ChatTemplate of(String source, String bosToken, String eosToken) {
-        return new ChatTemplate(Variant.of(patch(source)), null, bosToken == null ? "" : bosToken, eosToken == null ? "" : eosToken, false, false);
+        return new ChatTemplate(Variant.of(patch(source)), null, bosToken == null ? "" : bosToken, eosToken == null ? "" : eosToken, false, false, PegTokens.NONE);
     }
     
     /**
@@ -169,7 +175,7 @@ public final class ChatTemplate {
                 // llama.cpp ignores a tool-use template it cannot parse
             }
         }
-        return new ChatTemplate(Variant.of(patch(mainSource)), tools, bos, eos, special.addBos(), special.addEos());
+        return new ChatTemplate(Variant.of(patch(mainSource)), tools, bos, eos, special.addBos(), special.addEos(), PegTokens.of(model));
     }
     
     /** GPT-OSS's template refuses its own messages without this fix from llama.cpp */
@@ -188,11 +194,10 @@ public final class ChatTemplate {
     
     /**
      * The name of the format, as llama.cpp names the templates it reads with code of its own, or null for a template
-     * that llama.cpp's differential autoparser reads. LlamaFFM does not read these formats yet, so their answers are all
-     * content, and they have no grammar.
+     * that llama.cpp's automatic parser reads
      */
     public String getDialect() {
-        return main.dialect;
+        return main.dialect != null ? main.dialect.name() : null;
     }
     
     /** The main template's source */
@@ -249,6 +254,7 @@ public final class ChatTemplate {
         params.addGenerationPrompt = request.isAddGenerationPrompt();
         params.addBos = addBos;
         params.addEos = addEos;
+        params.specials = specials;
         
         params.continuation = request.getContinuation();
         if (params.continuation != ChatRequest.Continuation.NONE) {
@@ -319,9 +325,7 @@ public final class ChatTemplate {
         
         ChatPrompt prompt;
         if (variant.dialect != null) {
-            // llama.cpp reads these templates with code of its own, which LlamaFFM does not have yet: render the prompt,
-            // and read the whole answer as content
-            prompt = new ChatPrompt(directApply(variant, params, null), generationPrompt(variant, params));
+            prompt = variant.dialect.init(renderer(variant), params).toPrompt();
         } else {
             prompt = generate(variant, params, analysis(variant));
         }
@@ -496,14 +500,37 @@ public final class ChatTemplate {
         }
     }
     
+    private Dialect.Renderer renderer(Variant variant) {
+        return new Dialect.Renderer() {
+            @Override
+            public String source() {
+                return variant.template.getSource();
+            }
+            
+            @Override
+            public List<Template.Part> apply(GenerationParams inputs, List<Object> messages, List<Object> tools, Map<String, Object> extra) {
+                return directApply(variant, inputs, messages, tools, extra);
+            }
+            
+            @Override
+            public String generationPrompt(GenerationParams inputs, List<Object> messages, List<Object> tools, Map<String, Object> extra) {
+                return ChatTemplate.this.generationPrompt(variant, inputs, messages, tools, extra);
+            }
+        };
+    }
+    
     /** The text that the template adds to start the answer */
     private String generationPrompt(Variant variant, GenerationParams in) {
+        return generationPrompt(variant, in, null, null, null);
+    }
+    
+    private String generationPrompt(Variant variant, GenerationParams in, List<Object> messages, List<Object> tools, Map<String, Object> extra) {
         GenerationParams params = in.copy();
         params.addGenerationPrompt = false;
         params.continuation = ChatRequest.Continuation.NONE;
-        String without = join(directApply(variant, params, null));
+        String without = join(directApply(variant, params, messages, tools, extra));
         params.addGenerationPrompt = true;
-        String with = join(directApply(variant, params, null));
+        String with = join(directApply(variant, params, messages, tools, extra));
         int prefix = 0;
         int min = Math.min(with.length(), without.length());
         while (prefix < min && with.charAt(prefix) == without.charAt(prefix)) prefix++;
@@ -512,13 +539,20 @@ public final class ChatTemplate {
     
     /** Render the template, as llama.cpp's common_chat_template_direct_apply_impl */
     private List<Template.Part> directApply(Variant variant, GenerationParams params, List<Object> messagesOverride) {
+        return directApply(variant, params, messagesOverride, null, null);
+    }
+    
+    private List<Template.Part> directApply(Variant variant, GenerationParams params, List<Object> messagesOverride, List<Object> toolsOverride,
+                                            Map<String, Object> additionalContext) {
         Map<String, Object> inputs = new LinkedHashMap<>();
         inputs.put("messages", messagesOverride != null ? messagesOverride : normalize(variant.caps, params.messages));
         inputs.put("bos_token", bosToken);
         inputs.put("eos_token", eosToken);
         inputs.put("enable_thinking", params.enableThinking);
-        if (params.tools != null && !params.tools.isEmpty()) inputs.put("tools", params.tools);
+        if (toolsOverride != null) inputs.put("tools", toolsOverride);
+        else if (params.tools != null && !params.tools.isEmpty()) inputs.put("tools", params.tools);
         inputs.putAll(params.extraContext);
+        if (additionalContext != null) inputs.putAll(additionalContext);
         if (params.addGenerationPrompt) inputs.put("add_generation_prompt", true);
         
         Template.Variables vars = new Template.Variables();
