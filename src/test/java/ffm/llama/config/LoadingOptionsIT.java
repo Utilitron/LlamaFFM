@@ -70,7 +70,14 @@ class LoadingOptionsIT extends IntegrationTestBase {
         float[] expected = nextTokenScores(config().build());
         assertFalse(Arrays.equals(expected, nextTokenScores(config().ropeScaling(RopeScaling.linear(8)).build())));
         assertFalse(Arrays.equals(expected, nextTokenScores(config().ropeScaling(RopeScaling.yarn(8)).build())));
-        assertArrayEquals(expected, nextTokenScores(config().ropeScaling(RopeScaling.linear(1)).build()));
+        // Linear scaling by 1 is no scaling, unless the model scales RoPE by itself: then it replaces that
+        String ownScaling;
+        try (LlamaModel model = new LlamaModel(path, config().build())) {
+            ownScaling = model.getMetadata(model.getMetadata("general.architecture") + ".rope.scaling.type");
+        }
+        if (ownScaling == null || ownScaling.isEmpty() || ownScaling.equals("none")) {
+            assertArrayEquals(expected, nextTokenScores(config().ropeScaling(RopeScaling.linear(1)).build()));
+        }
     }
     
     @Test

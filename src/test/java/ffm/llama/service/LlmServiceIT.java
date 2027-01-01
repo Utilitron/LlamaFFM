@@ -194,8 +194,11 @@ class LlmServiceIT extends IntegrationTestBase {
         @DisplayName("Should chat with the model's template, keeping the answer to a JSON schema and streaming its content")
         void shouldChatWithJsonSchema() {
             try (LlmService service = new LlmService()) {
-                String name = service.loadModel(modelPath, config().build(), 1);
-                ChatRequest request = ChatRequest.builder().message(Message.user("Yes or no?"))
+                // Some templates add a long system prompt of their own, such as Ministral 3's
+                String name = service.loadModel(modelPath, config().contextSize(4096).build(), 1);
+                // Without reasoning, as llama.cpp's reasoning format none: a model that may think first, such as
+                // Ministral 3, would spend the tokens on its thoughts before the schema applies
+                ChatRequest request = ChatRequest.builder().message(Message.user("Yes or no?")).extractReasoning(false)
                         .jsonSchema("{\"type\":\"object\",\"properties\":{\"answer\":{\"enum\":[\"yes\",\"no\"]}},\"required\":[\"answer\"]}")
                         .build();
                 StringBuilder streamed = new StringBuilder();
