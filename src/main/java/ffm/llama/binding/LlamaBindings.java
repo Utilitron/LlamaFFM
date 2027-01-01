@@ -94,6 +94,13 @@ public class LlamaBindings {
             ValueLayout.ADDRESS.withName("seq_id"),                         // Sequence IDs (llama_seq_id**)
             ValueLayout.ADDRESS.withName("logits")                          // Whether to compute logits (int8_t*)
     ).withByteAlignment(8).withName("llama_batch");
+    
+    /** Layout for llama_embd */
+    public static final StructLayout EMBD_LAYOUT = MemoryLayout.structLayout(
+            ValueLayout.ADDRESS.withName("data"),
+            ValueLayout.JAVA_LONG.withName("n_rows"),
+            ValueLayout.JAVA_LONG.withName("n_embd")
+    ).withName("llama_embd");
     /**
      * Layout for llama_sampler_chain_params
      */
@@ -380,6 +387,7 @@ public class LlamaBindings {
         try {
             structs.requireUnchanged(TENSOR_BUFT_OVERRIDE_LAYOUT, BATCH_LAYOUT, SAMPLER_CHAIN_PARAMS_LAYOUT, CHAT_LAYOUT,
                     LOGIT_BIAS_LAYOUT, PERF_CONTEXT_DATA_LAYOUT);
+            if (has("llama_batch_ext_add_embd")) structs.requireUnchanged(EMBD_LAYOUT);
             
             // Core Lifecycle
             llama_backend_init = bind("llama_backend_init",

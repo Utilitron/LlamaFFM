@@ -28,6 +28,8 @@ import java.util.function.Predicate;
  */
 public class GenerationSession implements AutoCloseable {
     
+    private static final int DECODE_ABORTED = 2;
+    
     private final LlamaModel model;
     private final LlamaContext context;
     private final LlamaSampler sampler;
@@ -65,6 +67,7 @@ public class GenerationSession implements AutoCloseable {
     /**
      * Prefill the context with initial tokens (system prompt + user input).
      * Uses efficient batched processing.
+     * A model with an encoder, such as T5, reads one whole input. Reset the session before the next one.
      *
      * @param tokens Initial tokens to cache
      * @return Number of tokens successfully prefilled
@@ -83,9 +86,25 @@ public class GenerationSession implements AutoCloseable {
             throw new IllegalStateException(String.format("Prefill would exceed context window: position=%d + tokens=%d > context=%d", cachePosition, tokens.length, contextSize));
         }
         
+        boolean encoder = model.hasEncoder();
+        if (encoder && cachePosition > 0) {
+            throw new IllegalStateException("A model with an encoder reads its input in one go. Reset the session first");
+        }
+        
         long startNanos = System.nanoTime();
         
         try {
+            if (encoder) {
+                encode(tokens);
+                sampler.acceptPrompt(tokens);
+                cachedTokens = new int[]{model.getDecoderStartToken()};
+                cachePosition = 1;
+                promptTokens = 1;
+                readyToSample = true;
+                metrics.recordPrefill(tokens.length, System.nanoTime() - startNanos);
+                return tokens.length;
+            }
+            
             int batchSize = context.getModelConfig().getBatchSize();
             int processed = 0;
             
@@ -128,6 +147,16 @@ public class GenerationSession implements AutoCloseable {
             
         } catch (Exception e) {
             throw new InferenceException("Prefill failed", e);
+        }
+    }
+    
+    /** The encoder reads the input, and the decoder starts a new text that looks at the result */
+    private void encode(int[] tokens) {
+        try (LlamaBatch input = batchFactory.createPrefillBatch(tokens, 0, false);
+             LlamaBatch start = batchFactory.createDecodeBatch(model.getDecoderStartToken(), 0)) {
+            int result = context.decoder().encode(input);
+            if (result == 0) result = context.decoder().decode(start);
+            if (result != 0) throw new InferenceException("Encoding failed with code: " + result);
         }
     }
     
@@ -198,6 +227,13 @@ public class GenerationSession implements AutoCloseable {
                 // Decode token and update KV cache
                 try (LlamaBatch batch = batchFactory.createDecodeBatch(nextToken, cachePosition)) {
                     int result = context.decoder().decode(batch);
+                    if (result == DECODE_ABORTED) {
+                        // The text has the token, but there is nothing to sample the next one from
+                        readyToSample = false;
+                        finishReason = FinishReason.CALLBACK;
+                        generated++;
+                        break;
+                    }
                     if (result != 0) {
                         throw new InferenceException("Decode failed at position " + cachePosition + " with code: " + result);
                     }

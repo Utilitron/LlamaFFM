@@ -34,6 +34,7 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 /**
@@ -440,11 +441,11 @@ public class LlmService implements AutoCloseable {
             int maxTokens,
             Predicate<String> callback
     ) {
-        String formattedPrompt = applyChatTemplate(
-                model.getChatTemplate(), conversation, true, model.controlTokenGuard()::protect);
-        
-        // Tokenize prompt
-        int[] promptTokens = model.tokenizeGuarded(formattedPrompt);
+        // Encoder models such as T5 take plain text. They have no chat template, and ChatML would confuse them
+        int[] promptTokens = model.hasEncoder() && model.getChatTemplate() == null
+                ? model.tokenize(conversation.stream().map(LlmMessage::content).collect(Collectors.joining("\n")), true, false)
+                : model.tokenizeGuarded(applyChatTemplate(
+                        model.getChatTemplate(), conversation, true, model.controlTokenGuard()::protect));
         
         // Get context size from model config
         int contextSize = config.getContextSize();
