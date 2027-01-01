@@ -20,7 +20,7 @@ public class PerformanceMonitor {
         try {
             LlamaBindings.llama_perf_context_print.invoke(ctx);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to print performance stats", t);
+            throw NativeCalls.failure("Failed to print performance stats", t);
         }
     }
     
@@ -31,7 +31,7 @@ public class PerformanceMonitor {
         try {
             LlamaBindings.llama_perf_context_reset.invoke(ctx);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to reset performance stats", t);
+            throw NativeCalls.failure("Failed to reset performance stats", t);
         }
     }
 }

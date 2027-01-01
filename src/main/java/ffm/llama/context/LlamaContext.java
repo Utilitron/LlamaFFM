@@ -16,6 +16,7 @@ import ffm.llama.model.ControlVector;
 import ffm.llama.model.LlamaModel;
 import ffm.llama.model.LoraAdapter;
 import ffm.llama.sampling.LlamaSampler;
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.PerformanceMonitor;
 
 import java.lang.foreign.Arena;
@@ -232,7 +233,7 @@ public class LlamaContext implements AutoCloseable {
         } catch (UnsupportedOperationException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to apply model config to context params", t);
+            throw NativeCalls.failure("Failed to apply model config to context params", t);
         }
     }
     
@@ -282,7 +283,7 @@ public class LlamaContext implements AutoCloseable {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to set LoRA adapters", t);
+            throw NativeCalls.failure("Failed to set LoRA adapters", t);
         }
     }
     
@@ -317,7 +318,7 @@ public class LlamaContext implements AutoCloseable {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to set the control vector", t);
+            throw NativeCalls.failure("Failed to set the control vector", t);
         }
     }
     
@@ -381,7 +382,7 @@ public class LlamaContext implements AutoCloseable {
             abortCheck = check;
             BatchBindings.llama_set_abort_callback.invoke(ctx, check == null ? MemorySegment.NULL : abortStub, MemorySegment.NULL);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to set the abort check", t);
+            throw NativeCalls.failure("Failed to set the abort check", t);
         }
     }
     
@@ -418,7 +419,7 @@ public class LlamaContext implements AutoCloseable {
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to set the sampler", t);
+            throw NativeCalls.failure("Failed to set the sampler", t);
         }
     }
     
@@ -469,7 +470,7 @@ public class LlamaContext implements AutoCloseable {
         try {
             MethodHandles.insertArguments(function, 0, ctx).invokeWithArguments(arguments);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to change the context", t);
+            throw NativeCalls.failure("Failed to change the context", t);
         }
     }
     

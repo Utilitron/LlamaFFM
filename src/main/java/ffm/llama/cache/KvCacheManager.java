@@ -3,6 +3,7 @@ package ffm.llama.cache;
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.config.ModelConfig;
 import ffm.llama.model.LlamaModel;
+import ffm.llama.utils.NativeCalls;
 
 import java.lang.foreign.MemorySegment;
 
@@ -32,7 +33,7 @@ public class KvCacheManager {
             }
             return (MemorySegment) LlamaBindings.llama_get_memory.invoke(ctx);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to obtain KV cache memory handle", t);
+            throw NativeCalls.failure("Failed to obtain KV cache memory handle", t);
         }
     }
     
@@ -57,7 +58,7 @@ public class KvCacheManager {
             LlamaBindings.llama_memory_clear.invoke(memHandle, false);
             
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to clear KV cache", t);
+            throw NativeCalls.failure("Failed to clear KV cache", t);
         }
     }
     
@@ -106,7 +107,7 @@ public class KvCacheManager {
         try {
             return (boolean) LlamaBindings.llama_memory_can_shift.invoke(getMemoryHandle());
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to check whether the KV cache can shift", t);
+            throw NativeCalls.failure("Failed to check whether the KV cache can shift", t);
         }
     }
     
@@ -126,7 +127,7 @@ public class KvCacheManager {
             }
             return (boolean) LlamaBindings.llama_memory_seq_rm.invoke(memHandle, seqId, posStart, posEnd);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to remove KV cache tokens", t);
+            throw NativeCalls.failure("Failed to remove KV cache tokens", t);
         }
     }
     
@@ -142,7 +143,7 @@ public class KvCacheManager {
             }
             LlamaBindings.llama_memory_seq_cp.invoke(memHandle, seqIdSrc, seqIdDst, posStart, posEnd);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to copy KV cache sequence", t);
+            throw NativeCalls.failure("Failed to copy KV cache sequence", t);
         }
     }
     
@@ -157,7 +158,7 @@ public class KvCacheManager {
             }
             LlamaBindings.llama_memory_seq_keep.invoke(memHandle, seqId);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to keep sequence", t);
+            throw NativeCalls.failure("Failed to keep sequence", t);
         }
     }
     
@@ -173,7 +174,7 @@ public class KvCacheManager {
             }
             LlamaBindings.llama_memory_seq_add.invoke(memHandle, seqId, posStart, posEnd, delta);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to shift KV cache sequence", t);
+            throw NativeCalls.failure("Failed to shift KV cache sequence", t);
         }
     }
     
@@ -189,7 +190,7 @@ public class KvCacheManager {
             }
             LlamaBindings.llama_memory_seq_div.invoke(memHandle, seqId, posStart, posEnd, divisor);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to divide KV cache sequence", t);
+            throw NativeCalls.failure("Failed to divide KV cache sequence", t);
         }
     }
     
@@ -206,7 +207,7 @@ public class KvCacheManager {
             }
             return (int) LlamaBindings.llama_memory_seq_pos_min.invokeExact(memHandle, seqId);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get min sequence position", t);
+            throw NativeCalls.failure("Failed to get min sequence position", t);
         }
     }
     
@@ -222,7 +223,7 @@ public class KvCacheManager {
             }
             return (int) LlamaBindings.llama_memory_seq_pos_max.invokeExact(memHandle, seqId);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get max sequence position", t);
+            throw NativeCalls.failure("Failed to get max sequence position", t);
         }
     }
     

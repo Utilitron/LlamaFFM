@@ -12,6 +12,7 @@ import ffm.llama.enums.TensorType;
 import ffm.llama.binding.TrainingBindings;
 import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.utils.ControlTokenGuard;
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.NativeMemoryUtils;
 import ffm.llama.utils.TemplateDetector;
 
@@ -279,7 +280,7 @@ public class LlamaModel implements AutoCloseable {
             }
             return types;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read the tensors of " + modelPath, t);
+            throw NativeCalls.failure("Failed to read the tensors of " + modelPath, t);
         } finally {
             if (gguf.address() != 0) {
                 try {
@@ -348,7 +349,7 @@ public class LlamaModel implements AutoCloseable {
         } catch (UnsupportedOperationException | IllegalArgumentException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to apply model config to model params", t);
+            throw NativeCalls.failure("Failed to apply model config to model params", t);
         }
     }
     
@@ -453,10 +454,8 @@ public class LlamaModel implements AutoCloseable {
                 throw new RuntimeException("Failed to load LoRA adapter: " + path + ". LlamaBindings.enableLogging() shows the reason");
             }
             return new LoraAdapter(this, adapter, path.toString());
-        } catch (RuntimeException e) {
-            throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to load LoRA adapter: " + path, t);
+            throw NativeCalls.failure("Failed to load LoRA adapter: " + path, t);
         }
     }
     
@@ -575,7 +574,7 @@ public class LlamaModel implements AutoCloseable {
             }
             return metadata;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read model metadata", t);
+            throw NativeCalls.failure("Failed to read model metadata", t);
         }
     }
     
@@ -590,7 +589,32 @@ public class LlamaModel implements AutoCloseable {
             MemorySegment nativeKey = arena.allocateFrom(key);
             return readString((buffer, size) -> (int) LlamaBindings.llama_model_meta_val_str.invoke(modelPtr, nativeKey, buffer, size));
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read model metadata: " + key, t);
+            throw NativeCalls.failure("Failed to read model metadata: " + key, t);
+        }
+    }
+    
+    /**
+     * Get a list of strings from the model file. llama.cpp reads only the lists that its speech templates use:
+     * {@code tokenizer.tts_dicts} and {@code tokenizer.tts_dict.*}
+     *
+     * @return the strings, or null if the file has no such list or the llama.cpp build cannot read lists
+     */
+    public List<String> getMetadataList(String key) {
+        ensureNotClosed();
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment nativeKey = arena.allocateFrom(key);
+            int n = (int) LlamaBindings.llama_model_meta_arr_n.invokeExact(modelPtr, nativeKey);
+            if (n < 0) return null;
+            List<String> out = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                MemorySegment item = (MemorySegment) LlamaBindings.llama_model_meta_arr_str.invokeExact(modelPtr, nativeKey, i);
+                out.add(item.equals(MemorySegment.NULL) ? "" : item.reinterpret(Long.MAX_VALUE).getString(0));
+            }
+            return out;
+        } catch (UnsupportedOperationException e) {
+            return null;
+        } catch (Throwable t) {
+            throw NativeCalls.failure("Failed to read model metadata: " + key, t);
         }
     }
     
@@ -689,7 +713,7 @@ public class LlamaModel implements AutoCloseable {
                     (int) LlamaBindings.llama_model_n_layer_nextn.invoke(modelPtr),
                     (float) LlamaBindings.llama_model_rope_freq_scale_train.invoke(modelPtr));
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read model architecture", t);
+            throw NativeCalls.failure("Failed to read model architecture", t);
         }
     }
     
@@ -715,7 +739,7 @@ public class LlamaModel implements AutoCloseable {
                     vocabToken(LlamaBindings.llama_vocab_fim_rep),
                     vocabToken(LlamaBindings.llama_vocab_fim_sep));
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read special tokens", t);
+            throw NativeCalls.failure("Failed to read special tokens", t);
         }
     }
     
@@ -732,7 +756,7 @@ public class LlamaModel implements AutoCloseable {
         try {
             return (boolean) LlamaBindings.llama_vocab_is_control.invoke(vocabPtr, tokenId);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to check for a control token", t);
+            throw NativeCalls.failure("Failed to check for a control token", t);
         }
     }
     
@@ -746,7 +770,7 @@ public class LlamaModel implements AutoCloseable {
         try {
             return (int) LlamaBindings.llama_vocab_get_attr.invokeExact(vocabPtr, tokenId);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read a token's attributes", t);
+            throw NativeCalls.failure("Failed to read a token's attributes", t);
         }
     }
     
@@ -762,7 +786,7 @@ public class LlamaModel implements AutoCloseable {
             String value = NativeMemoryUtils.readCString(text);
             return value == null ? "" : value;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read a token's text", t);
+            throw NativeCalls.failure("Failed to read a token's text", t);
         }
     }
     
@@ -775,7 +799,7 @@ public class LlamaModel implements AutoCloseable {
         try {
             return (float) LlamaBindings.llama_vocab_get_score.invoke(vocabPtr, tokenId);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get token score", t);
+            throw NativeCalls.failure("Failed to get token score", t);
         }
     }
     
@@ -787,7 +811,7 @@ public class LlamaModel implements AutoCloseable {
         try {
             return (int) LlamaBindings.llama_vocab_bos.invoke(vocabPtr);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get BOS token", t);
+            throw NativeCalls.failure("Failed to get BOS token", t);
         }
     }
     
@@ -799,7 +823,7 @@ public class LlamaModel implements AutoCloseable {
         try {
             return (int) LlamaBindings.llama_vocab_eos.invoke(vocabPtr);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get EOS token", t);
+            throw NativeCalls.failure("Failed to get EOS token", t);
         }
     }
     
@@ -811,7 +835,7 @@ public class LlamaModel implements AutoCloseable {
         try {
             return (int) LlamaBindings.llama_vocab_eot.invoke(vocabPtr);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get EOT token", t);
+            throw NativeCalls.failure("Failed to get EOT token", t);
         }
     }
     
@@ -823,7 +847,7 @@ public class LlamaModel implements AutoCloseable {
         try {
             return (boolean) LlamaBindings.llama_vocab_is_eog.invoke(vocabPtr, tokenId);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to check for end of generation", t);
+            throw NativeCalls.failure("Failed to check for end of generation", t);
         }
     }
     
@@ -835,7 +859,7 @@ public class LlamaModel implements AutoCloseable {
         try {
             return (int) LlamaBindings.llama_vocab_nl.invoke(vocabPtr);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to get newline token", t);
+            throw NativeCalls.failure("Failed to get newline token", t);
         }
     }
     
@@ -860,10 +884,10 @@ public class LlamaModel implements AutoCloseable {
                 return null;
             }
             
-            // Convert the native C-string to a Java String
-            return NativeMemoryUtils.readCString(templatePtr);
+            // The model owns the text and ends it with a NUL; a speech template can be far longer than 64 KB
+            return templatePtr.reinterpret(Long.MAX_VALUE).getString(0);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to retrieve chat template", t);
+            throw NativeCalls.failure("Failed to retrieve chat template", t);
         }
     }
     
@@ -909,7 +933,7 @@ public class LlamaModel implements AutoCloseable {
             }
             return tokens;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to tokenize: " + text, t);
+            throw NativeCalls.failure("Failed to tokenize: " + text, t);
         }
     }
     
@@ -932,7 +956,7 @@ public class LlamaModel implements AutoCloseable {
                 if ((attributes & parsedAsSpecial) != 0) tokens.add(tokenToString(token));
             }
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read control tokens", t);
+            throw NativeCalls.failure("Failed to read control tokens", t);
         }
         return tokens;
     }
@@ -967,7 +991,7 @@ public class LlamaModel implements AutoCloseable {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to save model", t);
+            throw NativeCalls.failure("Failed to save model", t);
         }
     }
     
@@ -1022,7 +1046,7 @@ public class LlamaModel implements AutoCloseable {
             int length = (int) function.invoke(result, result.byteSize(), input, index - 1, count);
             return length > 0 ? Optional.of(result.getString(0)) : Optional.empty();
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read the split name", t);
+            throw NativeCalls.failure("Failed to read the split name", t);
         }
     }
     
@@ -1034,7 +1058,7 @@ public class LlamaModel implements AutoCloseable {
         try {
             return (boolean) LlamaBindings.llama_model_has_encoder.invoke(modelPtr);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read model architecture", t);
+            throw NativeCalls.failure("Failed to read model architecture", t);
         }
     }
     
@@ -1047,7 +1071,7 @@ public class LlamaModel implements AutoCloseable {
             int token = (int) LlamaBindings.llama_model_decoder_start_token.invoke(modelPtr);
             return token >= 0 ? token : (int) LlamaBindings.llama_vocab_bos.invoke(vocabPtr());
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read decoder start token", t);
+            throw NativeCalls.failure("Failed to read decoder start token", t);
         }
     }
     
@@ -1108,7 +1132,7 @@ public class LlamaModel implements AutoCloseable {
         } catch (UnsupportedOperationException e) {
             throw e;
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read classifier labels", t);
+            throw NativeCalls.failure("Failed to read classifier labels", t);
         }
     }
     
@@ -1148,7 +1172,7 @@ public class LlamaModel implements AutoCloseable {
                 size = -len;
             }
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to convert token to bytes: " + tokenId, t);
+            throw NativeCalls.failure("Failed to convert token to bytes: " + tokenId, t);
         }
     }
     
@@ -1187,7 +1211,7 @@ public class LlamaModel implements AutoCloseable {
                 bufSize = -len;
             }
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to detokenize", t);
+            throw NativeCalls.failure("Failed to detokenize", t);
         }
     }
     

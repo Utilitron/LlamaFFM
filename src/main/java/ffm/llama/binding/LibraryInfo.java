@@ -1,5 +1,6 @@
 package ffm.llama.binding;
 
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.NativeMemoryUtils;
 
 import java.lang.foreign.MemorySegment;
@@ -36,7 +37,7 @@ public record LibraryInfo(
                     (long) LlamaBindings.llama_max_devices.invoke(),
                     (long) LlamaBindings.llama_max_parallel_sequences.invoke());
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to read library information", t);
+            throw NativeCalls.failure("Failed to read library information", t);
         }
     }
 }

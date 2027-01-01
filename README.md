@@ -438,6 +438,38 @@ try (MultimodalProjector projector = new MultimodalProjector(model, "mmproj-Smol
 
 Each marker in the text is replaced by the next image or audio. The prompt has to follow the model's own chat format. `Media.fromFile` reads JPEG, PNG, GIF, BMP, TGA and PNM images, and WAV, MP3 and FLAC audio. `Media.fromRgb` and `Media.fromAudio` take pixels or samples instead. `MultimodalProjector.capabilities(path)` tells what a projector file can do without loading it.
 
+Videos work with any model that sees. llama.cpp takes frames from the video, 4 a second by default, and writes the time between them in the format the model knows, such as Qwen3-VL's or LFM3's:
+
+```java
+Media video = Media.fromFile(projector, Path.of("clip.mp4"), VideoOptions.defaults().withFps(1));
+```
+
+llama.cpp reads videos with ffmpeg, which must be installed, with a `libmtmd` built with `MTMD_VIDEO`. `projector.supportsVideo()` tells whether it is. Without ffmpeg, pass your own `VideoDecoder` with `VideoOptions.withDecoder`, and llama.cpp asks it for the frames. The frames are read while the prompt is tokenized, so a video goes into one prompt only. `Media.probe(bytes, options)` tells what a file holds, and its size and length, without decoding it.
+
+Some models write down speech as it arrives, such as LFM3-Audio, Voxtral Realtime, Gemma 4 and VibeVoice ASR. `projector.supportsAudioStream()` tells whether a projector can. `LiveTranscriber` runs it as llama.cpp's server does:
+
+```java
+try (LiveTranscriber live = new LiveTranscriber(projector, context)) {
+    while (recording) System.out.print(live.push(nextSamples()));   // at projector.getAudioSampleRate()
+    System.out.print(live.finish());
+}
+```
+
+`pause()` writes down what was said so far and takes more audio after it. `AudioResampler` changes a microphone's rate, such as 48 kHz, to the projector's. `AudioStream` is the lower-level stream, for other uses. For an audio file, `TranscriptionPrompt.of(model, language, seconds, context)` gives the prompt that llama.cpp uses for the model, such as `Perform ASR in German.` for LFM3-Audio.
+
+Some projectors speak, such as those of LFM3-Audio, Qwen3-TTS, Kokoro and Chatterbox. `SpeechSynthesizer` runs them as llama.cpp's `llama-tts` does:
+
+```java
+try (SpeechSynthesizer tts = new SpeechSynthesizer(projector, context)) {
+    Speech speech = tts.speak("Hello world", SpeechOptions.defaults().withVoice("male"));
+    Files.write(Path.of("hello.wav"), speech.toWav());
+}
+```
+
+`speak(text, options, piece -> ...)` hands over the audio as it is made. `SpeechSynthesizer.info(projector)` tells whether a projector can speak, its sample rate and its voices. `SpeechOptions` sets the language, the voice or a recording of a voice to copy, the sampling of the audio, and the speed and loudness for the models that take them.
+
+Many speech models turn text into what they say with their `tts` chat template: numbers, money, times, abbreviations, and the pronunciation of each word from dictionaries stored in the model. `SpeechSynthesizer` renders that template as llama.cpp does, with its text normalization functions (`tts_norm_scan`, `tts_norm_sub`, `tts_dict` and `tts_g2p`), so `tts.prompt(text, language, voice)` gives the same prompt as llama.cpp.
+
 Models that read images with non-causal attention, such as Gemma 3, need a physical batch as large as an image's tokens. A model that places image tokens in two dimensions, such as Qwen2-VL, takes more positions than tokens, which `MediaPrompt.getPositionCount()` reports.
 
 ## Spring AI

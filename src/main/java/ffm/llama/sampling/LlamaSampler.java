@@ -4,6 +4,7 @@ import ffm.llama.grammar.JsonSchemaGrammar;
 
 import ffm.llama.binding.LlamaBindings;
 import ffm.llama.context.LlamaContext;
+import ffm.llama.utils.NativeCalls;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemoryLayout;
@@ -83,7 +84,7 @@ public class LlamaSampler implements AutoCloseable {
             }
             
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to create sampler", t);
+            throw NativeCalls.failure("Failed to create sampler", t);
         }
     }
     
@@ -325,7 +326,7 @@ public class LlamaSampler implements AutoCloseable {
                 for (int token : tokens) LlamaBindings.llama_sampler_accept.invoke(sampler, token);
             }
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to pass the prompt to the sampler", t);
+            throw NativeCalls.failure("Failed to pass the prompt to the sampler", t);
         }
     }
     
@@ -341,7 +342,7 @@ public class LlamaSampler implements AutoCloseable {
             }
             for (MemorySegment sampler : historySamplers) LlamaBindings.llama_sampler_reset.invoke(sampler);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to reset the sampler", t);
+            throw NativeCalls.failure("Failed to reset the sampler", t);
         }
     }
     
@@ -374,7 +375,7 @@ public class LlamaSampler implements AutoCloseable {
         try {
             return (int) LlamaBindings.llama_sampler_sample.invoke(samplerChain, ctx.ptr(), idx);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to sample token", t);
+            throw NativeCalls.failure("Failed to sample token", t);
         }
     }
     
@@ -386,7 +387,7 @@ public class LlamaSampler implements AutoCloseable {
         try {
             LlamaBindings.llama_perf_sampler_print.invoke(samplerChain);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to print sampler stats", t);
+            throw NativeCalls.failure("Failed to print sampler stats", t);
         }
     }
     
@@ -398,7 +399,7 @@ public class LlamaSampler implements AutoCloseable {
         try {
             LlamaBindings.llama_perf_sampler_reset.invoke(samplerChain);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to reset sampler stats", t);
+            throw NativeCalls.failure("Failed to reset sampler stats", t);
         }
     }
     
@@ -705,6 +706,30 @@ public class LlamaSampler implements AutoCloseable {
                 return "SamplerConfig[greedy]";
             }
             return String.format("SamplerConfig[temp=%.2f, topK=%d, topP=%.2f, minP=%.2f]", temperature, topK, topP, minP);
+        }
+        
+        /** A builder with these settings, to change some of them */
+        public Builder toBuilder() {
+            Builder b = new Builder();
+            b.temperature = temperature;
+            b.topK = topK;
+            b.topP = topP;
+            b.minP = minP;
+            b.greedy = greedy;
+            b.grammar = grammar;
+            b.seed = seed;
+            b.typicalP = typicalP;
+            b.topNSigma = topNSigma;
+            b.infill = infill;
+            b.gpuSampling = gpuSampling;
+            b.logitBias = logitBias;
+            b.penalties = penalties;
+            b.dry = dry;
+            b.xtc = xtc;
+            b.dynamicTemperature = dynamicTemperature;
+            b.mirostat = mirostat;
+            b.adaptiveP = adaptiveP;
+            return b;
         }
         
         public static class Builder {

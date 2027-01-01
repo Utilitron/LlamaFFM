@@ -2,6 +2,7 @@ package ffm.llama.jinja;
 
 import ffm.llama.jinja.Value.Builtin;
 import ffm.llama.jinja.Value.Kind;
+import ffm.llama.json.Json;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -120,7 +121,7 @@ final class Builtins {
         } else if (value.isFloat()) {
             out.append(floatJson(value.asFloat()));
         } else if (value.isString()) {
-            quote(out, value.asString().str());
+            out.append(Json.quote(value.asString().str()));
         } else if ((value.isArray() || value.isObject()) && level >= Template.RECURSION_LIMIT) {
             throw new TemplateException("value is nested more than " + Template.RECURSION_LIMIT + " levels deep");
         } else if (value.isArray()) {
@@ -149,7 +150,7 @@ final class Builtins {
                 out.append(newline);
                 for (int i = 0; i < items.size(); i++) {
                     out.append(pad).append(inner);
-                    quote(out, items.get(i).getKey());
+                    out.append(Json.quote(items.get(i).getKey()));
                     out.append(keySep);
                     toJson(out, items.get(i).getValue(), level + 1, indent, itemSep, keySep, sortKeys);
                     if (i < items.size() - 1) out.append(itemSep);
@@ -161,27 +162,6 @@ final class Builtins {
         } else {
             out.append("null");
         }
-    }
-    
-    private static void quote(StringBuilder out, String text) {
-        out.append('"');
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            switch (c) {
-                case '"' -> out.append("\\\"");
-                case '\\' -> out.append("\\\\");
-                case '\b' -> out.append("\\b");
-                case '\f' -> out.append("\\f");
-                case '\n' -> out.append("\\n");
-                case '\r' -> out.append("\\r");
-                case '\t' -> out.append("\\t");
-                default -> {
-                    if (c < 0x20) out.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
-                    else out.append(c);
-                }
-            }
-        }
-        out.append('"');
     }
     
     /** Escape everything outside ASCII inside the strings of a JSON text */

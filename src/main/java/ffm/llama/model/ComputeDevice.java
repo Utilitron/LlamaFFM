@@ -2,6 +2,7 @@ package ffm.llama.model;
 
 import ffm.llama.binding.BackendBindings;
 import ffm.llama.enums.DeviceType;
+import ffm.llama.utils.NativeCalls;
 import ffm.llama.utils.NativeMemoryUtils;
 
 import java.lang.foreign.Arena;
@@ -36,7 +37,7 @@ public record ComputeDevice(String name, String description, DeviceType type, lo
             }
             return List.copyOf(devices);
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to list devices", t);
+            throw NativeCalls.failure("Failed to list devices", t);
         }
     }
     
@@ -58,7 +59,7 @@ public record ComputeDevice(String name, String description, DeviceType type, lo
                 if (nameOf(device).equalsIgnoreCase(name)) return device;
             }
         } catch (Throwable t) {
-            throw new RuntimeException("Failed to find device " + name, t);
+            throw NativeCalls.failure("Failed to find device " + name, t);
         }
         throw new IllegalArgumentException("Unknown device " + name + ". Available: " + list().stream().map(ComputeDevice::name).toList());
     }

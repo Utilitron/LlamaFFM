@@ -107,6 +107,7 @@ public final class Template {
      */
     public List<Part> renderParts(Variables variables, ZonedDateTime now) {
         Context ctx = new Context(source, now);
+        if (variables.speech != null) TtsNorm.install(ctx, variables.speech);
         for (Variables.Entry e : variables.entries) {
             if (e.markers != null) {
                 markMedia(ctx.get(e.name), e.markers, 0);
@@ -175,6 +176,19 @@ public final class Template {
         private record Entry(String name, Object value, boolean input, List<String> markers) {}
         
         private final List<Entry> entries = new ArrayList<>();
+        private TtsNorm.Functions speech;
+        
+        /**
+         * Give the template llama.cpp's text normalization functions for speech: {@code tts_norm_scan},
+         * {@code tts_norm_sub}, {@code tts_dict} and {@code tts_g2p}. Only a model's {@code tts} template gets them.
+         *
+         * @param functions the model's dictionaries and pronunciations
+         * @return these variables
+         */
+        public Variables speech(TtsNorm.Functions functions) {
+            speech = functions;
+            return this;
+        }
         
         /**
          * Set a variable whose strings came from a user, so that {@link Part#fromInput()} tells them apart

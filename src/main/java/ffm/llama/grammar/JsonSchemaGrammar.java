@@ -423,11 +423,15 @@ public final class JsonSchemaGrammar {
     
     /** A valid regular expression that a grammar cannot express */
     private static final class UnsupportedPattern extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        
         UnsupportedPattern(String message) { super(message); }
     }
     
     /** Not a valid regular expression */
     private static final class InvalidPattern extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        
         InvalidPattern(String message) { super(message); }
     }
     
