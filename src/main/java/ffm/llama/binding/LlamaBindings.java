@@ -250,6 +250,8 @@ public class LlamaBindings {
     public static final MethodHandle llama_get_embeddings_ith;
     public static final MethodHandle llama_get_embeddings_seq;
     public static final MethodHandle llama_pooling_type;
+    public static final MethodHandle llama_model_n_cls_out;
+    public static final MethodHandle llama_model_cls_label;
     public static final MethodHandle llama_sampler_chain_init;
     public static final MethodHandle llama_sampler_chain_add;
     public static final MethodHandle llama_sampler_init_greedy;
@@ -527,6 +529,14 @@ public class LlamaBindings {
             
             llama_pooling_type = bind("llama_pooling_type",
                     FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_n_cls_out = bind("llama_model_n_cls_out",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS)
+            );
+            
+            llama_model_cls_label = bind("llama_model_cls_label",
+                    FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT)
             );
             
             // Sampling

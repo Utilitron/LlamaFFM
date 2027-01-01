@@ -295,6 +295,21 @@ model.recommendedSampling();  // a SamplerConfig builder with the settings the m
 
 `LibraryInfo.read()` tells which llama.cpp library is loaded and what it supports.
 
+### Reranking and Classification (1.1.0)
+
+A reranking model sorts search results by how well they answer a question. Load it with `embeddings` and the `RANK` pooling type:
+
+```java
+ModelConfig config = ModelConfig.Builder.create().embeddings(true).poolingType(PoolingType.RANK).build();
+String reranker = llm.loadModel("qwen3-reranker-0.6b-q8_0.gguf", config, 1);
+
+for (var result : llm.rerank(reranker, "What is the capital of France?", documents)) {
+    System.out.println(result.score() + " " + documents.get(result.index()));
+}
+```
+
+Scores are only comparable within one model. `llm.classify(model, text)` gives the score of each label of a classification model.
+
 ---
 
 ## Spring AI

@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -36,6 +38,8 @@ import java.util.stream.IntStream;
  * Manages the model lifecycle and provides introspection capabilities.
  */
 public class LlamaModel implements AutoCloseable {
+    
+    private static final Pattern RERANK_FIELD = Pattern.compile("\\{query}|\\{document}");
     
     private final Arena modelArena;
     private final MemorySegment modelPtr;
@@ -666,10 +670,17 @@ public class LlamaModel implements AutoCloseable {
      * Returns null if no template is found.
      */
     public String getChatTemplate() {
+        return getChatTemplate(null);
+    }
+    
+    /**
+     * Get a named template of the model file, such as {@code rerank}, or null if it has none with this name
+     */
+    public String getChatTemplate(String name) {
         ensureNotClosed();
-        try {
-            // Pass NULL for the 'name' parameter to get the default template
-            MemorySegment templatePtr = (MemorySegment) LlamaBindings.llama_model_chat_template.invoke(modelPtr, MemorySegment.NULL);
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment templatePtr = (MemorySegment) LlamaBindings.llama_model_chat_template.invoke(modelPtr,
+                    name == null ? MemorySegment.NULL : arena.allocateFrom(name));
             
             if (templatePtr.equals(MemorySegment.NULL)) {
                 return null;
@@ -756,12 +767,61 @@ public class LlamaModel implements AutoCloseable {
      * Tokenize a formatted prompt whose message text went through {@link #controlTokenGuard()}
      */
     public int[] tokenizeGuarded(String prompt) {
+        return tokenizeGuarded(prompt, true);
+    }
+    
+    private int[] tokenizeGuarded(String prompt, boolean addBos) {
         String[] parts = ControlTokenGuard.split(prompt);
-        IntStream tokens = Arrays.stream(tokenize(parts[0], true, true));
+        IntStream tokens = Arrays.stream(tokenize(parts[0], addBos, true));
         for (int i = 1; i < parts.length; i++) {
             tokens = IntStream.concat(tokens, Arrays.stream(tokenize(parts[i], false, true)));
         }
         return tokens.toArray();
+    }
+    
+    /**
+     * Put a search query and a document together the way a reranking model expects.
+     */
+    public int[] tokenizeRerank(String query, String document) {
+        String template = getChatTemplate("rerank");
+        if (template != null) {
+            // In one pass, so that a query containing {document} stays as it is
+            ControlTokenGuard guard = controlTokenGuard();
+            Map<String, String> values = Map.of("{query}", guard.protect(query), "{document}", guard.protect(document));
+            return tokenizeGuarded(RERANK_FIELD.matcher(template).replaceAll(match -> Matcher.quoteReplacement(values.get(match.group()))), false);
+        }
+        
+        SpecialTokens special = getSpecialTokens();
+        int end = special.eos() >= 0 ? special.eos() : special.separator();
+        IntStream.Builder tokens = IntStream.builder();
+        if (special.addBos()) tokens.add(special.bos());
+        for (int token : tokenize(query, false, false)) tokens.add(token);
+        if (special.addEos()) tokens.add(end);
+        if (special.addSep()) tokens.add(special.separator());
+        for (int token : tokenize(document, false, false)) tokens.add(token);
+        if (special.addEos()) tokens.add(end);
+        return tokens.build().toArray();
+    }
+    
+    /**
+     * Get the labels of a classification model, in the order of its scores. A label is empty if the file does not
+     * name it. Other models have one output or none that counts.
+     */
+    public List<String> getClassifierLabels() {
+        ensureNotClosed();
+        try {
+            int count = (int) LlamaBindings.llama_model_n_cls_out.invoke(modelPtr);
+            List<String> labels = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                MemorySegment label = (MemorySegment) LlamaBindings.llama_model_cls_label.invoke(modelPtr, i);
+                labels.add(label.address() == 0 ? "" : NativeMemoryUtils.readCString(label));
+            }
+            return List.copyOf(labels);
+        } catch (UnsupportedOperationException e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read classifier labels", t);
+        }
     }
     
     /**
