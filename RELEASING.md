@@ -26,7 +26,7 @@
 ## Every release
 
 1. Set the release version in `pom.xml` (without `-SNAPSHOT`), merge it, and tag the commit, such as `v1.1.0`.
-2. Run the workflow [Upload release to Maven Central](.github/workflows/release.yml) on the tag. It tests on every platform, builds the jar, signs it and uploads it. The jar does not contain llama.cpp: users bring their own build.
+2. Run the workflow [Upload release to Maven Central](.github/workflows/release.yml) on the tag. It tests on every platform, builds the jar, signs it and uploads it. The jar does not contain llama.cpp.
 3. Look at the upload under *Publish > Deployments* on central.sonatype.com, and press **Publish**. A published version can never be changed or deleted.
 4. Update the version in the README's install steps. For 1.1.0, merge [pull request 28](https://github.com/Utilitron/LlamaFFM/pull/28), which rewrites them for Maven Central.
 5. Release LlamaFFM-SpringAI after it, because it depends on LlamaFFM.
