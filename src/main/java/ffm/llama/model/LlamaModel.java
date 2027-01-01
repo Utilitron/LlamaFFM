@@ -8,6 +8,8 @@ import ffm.llama.config.ModelConfig;
 import ffm.llama.enums.DeviceType;
 import ffm.llama.enums.LazyMode;
 import ffm.llama.enums.LoadMode;
+import ffm.llama.enums.TensorType;
+import ffm.llama.binding.TrainingBindings;
 import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.utils.ControlTokenGuard;
 import ffm.llama.utils.NativeMemoryUtils;
@@ -16,9 +18,13 @@ import ffm.llama.utils.TemplateDetector;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -65,6 +71,10 @@ public class LlamaModel implements AutoCloseable {
     /** Only for a model that is part of a larger file. Lazy loading can read it later */
     private NativeFile file;
     
+    /** Names of the tensors, for a model with new weights, which are all 32-bit floats */
+    private final List<String> newTensors;
+    private Throwable newWeightsError;
+    
     /**
      * Load a model from disk with default configuration
      */
@@ -102,10 +112,27 @@ public class LlamaModel implements AutoCloseable {
      */
     public static LlamaModel fromPartOfFile(Path path, long offset, ModelConfig modelConfig) {
         if (offset < 0) throw new IllegalArgumentException("Invalid offset: " + offset);
-        return new LlamaModel(List.of(path.toString()), offset, modelConfig);
+        return new LlamaModel(List.of(path.toString()), offset, modelConfig, null);
+    }
+    
+    /**
+     * Make a model with the architecture, settings and vocabulary of a model file, but with new weights, for example to
+     * train it from scratch with {@link ffm.llama.training.ModelTrainer}. All tensors are 32-bit floats. The file's own
+     * weights are not read, and it may even have none. It is kept in memory, whatever {@code loadMode} says.
+     *
+     * @param metadataFrom The model file whose metadata to use
+     * @param weights      Gives the values of each tensor, see {@link TensorInitializer#normal}
+     */
+    public static LlamaModel withNewWeights(Path metadataFrom, TensorInitializer weights, ModelConfig modelConfig) {
+        if (weights == null) throw new IllegalArgumentException("weights is null");
+        return new LlamaModel(List.of(metadataFrom.toString()), 0, modelConfig, weights);
     }
     
     private LlamaModel(List<String> paths, long fileOffset, ModelConfig modelConfig) {
+        this(paths, fileOffset, modelConfig, null);
+    }
+    
+    private LlamaModel(List<String> paths, long fileOffset, ModelConfig modelConfig, TensorInitializer weights) {
         if (paths.isEmpty()) throw new IllegalArgumentException("No model file given");
         String path = paths.getFirst();
         this.modelPath = path;
@@ -127,7 +154,10 @@ public class LlamaModel implements AutoCloseable {
             
             // Load the model
             MemorySegment rawPtr;
-            if (fileOffset > 0) {
+            this.newTensors = weights == null ? null : new ArrayList<>();
+            if (weights != null) {
+                rawPtr = withNewWeights(path, weights, modelParams);
+            } else if (fileOffset > 0) {
                 file = NativeFile.open(path, fileOffset);
                 rawPtr = (MemorySegment) FileBindings.llama_model_load_from_file_ptr.invoke(file.pointer(), modelParams);
             } else if (paths.size() == 1) {
@@ -140,6 +170,10 @@ public class LlamaModel implements AutoCloseable {
                 rawPtr = (MemorySegment) BackendBindings.llama_model_load_from_splits.invoke(cPaths, (long) paths.size(), modelParams);
             }
             
+            if (newWeightsError != null) {
+                if (!rawPtr.equals(MemorySegment.NULL)) LlamaBindings.llama_model_free.invoke(rawPtr);
+                throw newWeightsError;
+            }
             if (rawPtr.equals(MemorySegment.NULL)) {
                 throw new RuntimeException("Failed to load model: " + path + ". LlamaBindings.enableLogging() shows the reason");
             }
@@ -159,7 +193,7 @@ public class LlamaModel implements AutoCloseable {
                 this.nParams = (long) LlamaBindings.llama_model_n_params.invoke(modelPtr);
                 long size = -fileOffset;
                 for (String part : paths) size += Files.size(Path.of(part));
-                this.modelSizeBytes = size;
+                this.modelSizeBytes = weights != null ? (long) LlamaBindings.llama_model_size.invoke(modelPtr) : size;
                 
                 for (Map.Entry<Path, Float> lora : this.modelConfig.getLoraAdapters().entrySet()) {
                     configuredLoraAdapters.put(loadLoraAdapter(lora.getKey()), lora.getValue());
@@ -178,6 +212,89 @@ public class LlamaModel implements AutoCloseable {
             if (t instanceof UnsupportedOperationException unsupported) throw unsupported;
             throw new RuntimeException("Failed to load model", t);
         }
+    }
+    
+    private MemorySegment withNewWeights(String path, TensorInitializer weights, MemorySegment modelParams) throws Throwable {
+        MemorySegment source = AdapterBindings.openGguf(path);
+        if (source.address() == 0) throw new IllegalArgumentException("Not a GGUF file: " + path);
+        MemorySegment metadata = MemorySegment.NULL;
+        try (Arena arena = Arena.ofConfined()) {
+            // Only the metadata, so that llama.cpp makes every tensor with the default type
+            metadata = (MemorySegment) TrainingBindings.gguf_init_empty.invoke();
+            TrainingBindings.gguf_set_kv.invoke(metadata, source);
+            MethodHandle target = MethodHandles.lookup().bind(this, "setWeights",
+                    MethodType.methodType(void.class, TensorInitializer.class, MemorySegment.class, MemorySegment.class)).bindTo(weights);
+            MemorySegment callback = Linker.nativeLinker().upcallStub(target,
+                    FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, ValueLayout.ADDRESS), arena);
+            return (MemorySegment) TrainingBindings.llama_model_init_from_user.invoke(metadata, callback, MemorySegment.NULL, modelParams);
+        } finally {
+            AdapterBindings.gguf_free.invoke(source);
+            if (metadata.address() != 0) AdapterBindings.gguf_free.invoke(metadata);
+        }
+    }
+    
+    /** Called by llama.cpp for each tensor. An exception must not reach native code, where it ends the program */
+    private void setWeights(TensorInitializer weights, MemorySegment tensor, MemorySegment userData) {
+        if (newWeightsError != null) return;
+        try {
+            String name = NativeMemoryUtils.readCString((MemorySegment) TrainingBindings.ggml_get_name.invoke(tensor));
+            long[] shape = TrainingBindings.shape(tensor);
+            long count = 1;
+            for (long size : shape) count *= size;
+            if (TrainingBindings.byteSize(tensor) != count * Float.BYTES) throw new IllegalStateException("The tensor " + name + " is not of 32-bit floats");
+            float[] values = weights.values(name, shape);
+            if (values == null || values.length != count) {
+                throw new IllegalArgumentException("The weights for " + name + " must have " + count + " values");
+            }
+            try (Arena arena = Arena.ofConfined()) {
+                TrainingBindings.ggml_backend_tensor_set.invoke(tensor, arena.allocateFrom(ValueLayout.JAVA_FLOAT, values), 0L, count * Float.BYTES);
+            }
+            newTensors.add(name);
+        } catch (Throwable t) {
+            newWeightsError = t;
+        }
+    }
+    
+    /**
+     * Get the type of each tensor, as the file has it
+     *
+     * @return by name. Empty for a model that is part of a larger file. A type that LlamaFFM does not know is null
+     */
+    public Map<String, TensorType> getTensorTypes() {
+        ensureNotClosed();
+        Map<String, TensorType> types = new LinkedHashMap<>();
+        if (newTensors != null) {
+            for (String name : newTensors) types.put(name, TensorType.F32);
+            return types;
+        }
+        if (file != null) return types;
+        MemorySegment gguf = MemorySegment.NULL;
+        try {
+            gguf = AdapterBindings.openGguf(modelPath);
+            if (gguf.address() == 0) return types;
+            long count = (long) AdapterBindings.gguf_get_n_tensors.invoke(gguf);
+            for (long i = 0; i < count; i++) {
+                String name = NativeMemoryUtils.readCString((MemorySegment) AdapterBindings.gguf_get_tensor_name.invoke(gguf, i));
+                types.put(name, TensorType.fromValue((int) AdapterBindings.gguf_get_tensor_type.invoke(gguf, i)));
+            }
+            return types;
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to read the tensors of " + modelPath, t);
+        } finally {
+            if (gguf.address() != 0) {
+                try {
+                    AdapterBindings.gguf_free.invoke(gguf);
+                } catch (Throwable ignored) { }
+            }
+        }
+    }
+    
+    /**
+     * Get how the weights were loaded. Only {@link LoadMode#NONE} keeps them in memory that can be changed, as training needs
+     */
+    public LoadMode getLoadMode() {
+        if (newTensors != null) return LoadMode.NONE;
+        return modelConfig.getLoadMode() != null ? modelConfig.getLoadMode() : LoadMode.of(modelConfig.isUseMmap(), modelConfig.isUseMlock());
     }
     
     /**
@@ -813,10 +930,36 @@ public class LlamaModel implements AutoCloseable {
                 Files.delete(path);
                 throw new IOException("Failed to write " + path);
             }
+            // Training sets it to the size of the pieces it learned from
+            if ((int) LlamaBindings.llama_model_n_ctx_train.invoke(modelPtr) != nCtxTrain) {
+                setContextLength(path, architecture + ".context_length", nCtxTrain);
+            }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (Throwable t) {
             throw new RuntimeException("Failed to save model", t);
+        }
+    }
+    
+    /** Change a number in the metadata of a file, which keeps its size */
+    private static void setContextLength(Path path, String key, int value) throws Throwable {
+        MemorySegment gguf = AdapterBindings.openGguf(path.toString());
+        if (gguf.address() == 0) return;
+        try (Arena arena = Arena.ofConfined()) {
+            long id = (long) TrainingBindings.gguf_find_key.invoke(gguf, arena.allocateFrom(key));
+            // GGUF_TYPE_UINT32
+            if (id < 0 || (int) TrainingBindings.gguf_get_kv_type.invoke(gguf, id) != 4) return;
+            long size = (long) TrainingBindings.gguf_get_meta_size.invoke(gguf);
+            TrainingBindings.gguf_set_val_u32.invoke(gguf, arena.allocateFrom(key), value);
+            if ((long) TrainingBindings.gguf_get_meta_size.invoke(gguf) != size) return;
+            MemorySegment meta = arena.allocate(size);
+            TrainingBindings.gguf_get_meta_data.invoke(gguf, meta);
+            try (java.nio.channels.FileChannel file = java.nio.channels.FileChannel.open(path, java.nio.file.StandardOpenOption.WRITE)) {
+                java.nio.ByteBuffer buffer = meta.asByteBuffer();
+                while (buffer.hasRemaining()) file.write(buffer, buffer.position());
+            }
+        } finally {
+            AdapterBindings.gguf_free.invoke(gguf);
         }
     }
     

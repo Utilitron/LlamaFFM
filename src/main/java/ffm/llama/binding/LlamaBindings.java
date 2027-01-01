@@ -1026,6 +1026,11 @@ public class LlamaBindings {
     /**
      * Whether the loaded library has a function. Builds of llama.cpp differ in what they offer
      */
+    /** The address of a function of llama.cpp, for passing it to another one */
+    static MemorySegment address(String function) {
+        return lookup.find(function).orElseThrow();
+    }
+    
     public static boolean has(String function) {
         return lookup.find(function).isPresent();
     }

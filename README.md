@@ -333,6 +333,23 @@ ModelQuantizer.quantize(Path.of("model-f16.gguf"), Path.of("model-iq3.gguf"), co
 
 `LlamaModel.save` writes a loaded model to a file. For this, load it with `repackWeights(false)`.
 
+### Training (1.1.0)
+
+Fine-tune a model on your own text, so that it continues texts like it. llama.cpp marks this as experimental. It needs llama.cpp b11320 or newer, and trains only 32-bit float weights, which in a quantized model are just the few norm weights, so first make an F32 copy, and load it with `useMmap(false)`:
+
+```java
+ModelQuantizer.quantize(Path.of("model-f16.gguf"), Path.of("model-f32.gguf"), ModelFileType.F32);
+
+ModelConfig config = ModelConfig.Builder.create().useMmap(false).repackWeights(false).build();
+try (LlamaModel model = new LlamaModel("model-f32.gguf", config)) {
+    List<EpochResult> results = ModelTrainer.train(model, Files.readString(Path.of("notes.txt")),
+        TrainingConfig.builder().epochs(3).learningRate(1e-5f).build());
+    model.save(Path.of("model-trained.gguf"));
+}
+```
+
+The weights, their gradients and two more copies for the AdamW optimizer must fit in memory, about 16 bytes for each parameter. `LlamaModel.withNewWeights` makes a model with fresh weights, to train it from scratch.
+
 ### Reranking and Classification (1.1.0)
 
 A reranking model sorts search results by how well they answer a question. Load it with `embeddings` and the `RANK` pooling type:
