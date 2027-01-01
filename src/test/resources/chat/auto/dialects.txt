@@ -41,13 +41,14 @@ Qwen4-35B-A3B	Qwen3-Coder
 Reka-Edge	
 Spark2.5	
 StepFun3.5-Flash	Qwen3-Coder
+Synthetic-Harmony-XML	Harmony XML
 Zyphra-ZONOS3-Mini-tts	
 deepseek-ai-DeepSeek-R1-Distill-Llama-8B	
 deepseek-ai-DeepSeek-R1-Distill-Qwen-32B	
 deepseek-ai-DeepSeek-V3.1	
 deepseek-ai-DeepSeek-V3.2	DeepSeek V3.2/V4/V4.1
-deepseek-ai-DeepSeek-V4-Flash-0731	DeepSeek V3.2/V4/V4.1
 deepseek-ai-DeepSeek-V4	DeepSeek V3.2/V4/V4.1
+deepseek-ai-DeepSeek-V4-Flash-0731	DeepSeek V3.2/V4/V4.1
 fireworks-ai-llama-3-firefunction-v2	
 google-gemma-2-2b-it	
 google-gemma-4-31B-it	Gemma4
@@ -71,8 +72,8 @@ mistralai-Ministral-3-14B-Reasoning-2512	Ministral/Magistral Large 3
 mistralai-Mistral-Nemo-Instruct-2407	
 mistralai-NemoChonk	Ministral/Magistral Large 3
 moonshotai-Kimi-K2	Kimi K2 Thinking
-muse-glimmer-1.5	Muse
 muse-glimmer	Muse
+muse-glimmer-1.5	Muse
 muse-spark	Muse
 n4ze3m-tiny-voca-tts	
 openai-gpt-oss-120b	GPT-OSS
@@ -82,8 +83,8 @@ poolside-Laguna-XS-2.1
 poolside-Laguna-XS.2	
 swiss-ai-Apertus-v1.5	Apertus 1.5
 tencent-Hy3	
-thinkingmachines-Inkling-2-Small	Inkling
 thinkingmachines-Inkling	Inkling
+thinkingmachines-Inkling-2-Small	Inkling
 unsloth-Apriel-1.5	
 unsloth-mistral-Devstral-Small-2507	Ministral/Magistral Large 3
 upstage-Solar-Open-100B	

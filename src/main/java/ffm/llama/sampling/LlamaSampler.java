@@ -707,6 +707,30 @@ public class LlamaSampler implements AutoCloseable {
             return String.format("SamplerConfig[temp=%.2f, topK=%d, topP=%.2f, minP=%.2f]", temperature, topK, topP, minP);
         }
         
+        /** A builder with these settings, to change some of them */
+        public Builder toBuilder() {
+            Builder b = new Builder();
+            b.temperature = temperature;
+            b.topK = topK;
+            b.topP = topP;
+            b.minP = minP;
+            b.greedy = greedy;
+            b.grammar = grammar;
+            b.seed = seed;
+            b.typicalP = typicalP;
+            b.topNSigma = topNSigma;
+            b.infill = infill;
+            b.gpuSampling = gpuSampling;
+            b.logitBias = logitBias;
+            b.penalties = penalties;
+            b.dry = dry;
+            b.xtc = xtc;
+            b.dynamicTemperature = dynamicTemperature;
+            b.mirostat = mirostat;
+            b.adaptiveP = adaptiveP;
+            return b;
+        }
+        
         public static class Builder {
             private float temperature = 0.7f;
             private int topK = 40;
