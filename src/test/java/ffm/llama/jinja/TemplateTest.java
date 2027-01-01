@@ -118,7 +118,7 @@ class TemplateTest {
     
     @Test
     void shouldFindCapabilitiesAsLlamaCpp() throws IOException {
-        for (String line : resource("caps.txt").split("\n")) {
+        for (String line : resource("caps.txt").split("\r?\n")) {
             String[] fields = line.split(" ");
             Map<String, String> expected = new LinkedHashMap<>();
             for (int i = 1; i < fields.length; i++) {

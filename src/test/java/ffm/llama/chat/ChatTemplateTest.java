@@ -70,7 +70,7 @@ class ChatTemplateTest {
     List<DynamicTest> shouldRenderPromptsAsLlamaCpp() throws IOException {
         List<Object> requests = (List<Object>) Json.parse(resource("requests.json"));
         List<DynamicTest> tests = new ArrayList<>();
-        for (String line : resource("caps.txt").split("\n")) {
+        for (String line : resource("caps.txt").split("\r?\n")) {
             String name = line.substring(0, line.indexOf(".jinja"));
             ChatTemplate template = ChatTemplate.of(resource("templates/" + name + ".jinja"), "<s>", "</s>");
             List<Object> expected = (List<Object>) Json.parse(resource("expected/" + name + ".json"));
