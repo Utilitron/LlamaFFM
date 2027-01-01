@@ -280,6 +280,8 @@ LlamaSampler.SamplerConfig lessRepetitive = LlamaSampler.SamplerConfig.builder()
     .build();
 ```
 
+`gpuSampling(true)` on the builder runs these on the GPU as part of the decode, so that the scores of the whole vocabulary need not be copied to the CPU for each token. What the GPU cannot do, such as DRY or a grammar, still runs on the CPU, with everything after it. llama.cpp marks this as experimental.
+
 In 1.1.0, a grammar can also start partway through the output, for example at a tool call: `LlamaGrammar.startingAt(gbnf, "<tool_call>")`.
 
 ### Model Information

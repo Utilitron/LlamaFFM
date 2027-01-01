@@ -53,5 +53,23 @@ public final class BatchBindings {
     public static final MethodHandle llama_synchronize = LlamaBindings.bind("llama_synchronize",
             FunctionDescriptor.ofVoid(ADDRESS));
     
+    // Sampling as part of the decode
+    public static final MethodHandle llama_set_sampler = LlamaBindings.bind("llama_set_sampler",
+            FunctionDescriptor.of(JAVA_BOOLEAN, ADDRESS, JAVA_INT, ADDRESS));
+    public static final MethodHandle llama_get_sampled_token_ith = LlamaBindings.bind("llama_get_sampled_token_ith",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+    public static final MethodHandle llama_get_sampled_probs_ith = LlamaBindings.bind("llama_get_sampled_probs_ith",
+            FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    public static final MethodHandle llama_get_sampled_probs_count_ith = LlamaBindings.bind("llama_get_sampled_probs_count_ith",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+    public static final MethodHandle llama_get_sampled_logits_ith = LlamaBindings.bind("llama_get_sampled_logits_ith",
+            FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    public static final MethodHandle llama_get_sampled_logits_count_ith = LlamaBindings.bind("llama_get_sampled_logits_count_ith",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+    public static final MethodHandle llama_get_sampled_candidates_ith = LlamaBindings.bind("llama_get_sampled_candidates_ith",
+            FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    public static final MethodHandle llama_get_sampled_candidates_count_ith = LlamaBindings.bind("llama_get_sampled_candidates_count_ith",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+    
     private BatchBindings() {}
 }
