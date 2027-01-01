@@ -1,0 +1,34 @@
+{#- A small Harmony template with XML tool calls, written for LlamaFFM's tests: llama.cpp reads it as "Harmony XML" -#}
+{%- for message in messages -%}
+  {%- if message.role == 'system' -%}
+    {{- '<|start|>system<|message|>' + message.content -}}
+    {%- if tools -%}
+      {{- '\n# Tools\n' -}}
+      {%- for tool in tools -%}{{- '\n' + tool.function.name + ': ' + tool.function.description -}}{%- endfor -%}
+      {{- '\nCall a tool as <|start|>assistant to=NAME<|channel|>analysis <|constrain|>xml<|message|> followed by one rfl:parameter element for each argument.' -}}
+    {%- endif -%}
+    {{- '<|end|>' -}}
+  {%- elif message.role == 'user' -%}
+    {{- '<|start|>user<|message|>' + message.content + '<|end|>' -}}
+  {%- elif message.role == 'assistant' -%}
+    {%- if message.reasoning_content -%}
+      {{- '<|start|>assistant<|channel|>analysis<|message|>' + message.reasoning_content + '<|end|>' -}}
+    {%- endif -%}
+    {%- if message.tool_calls -%}
+      {%- for call in message.tool_calls -%}
+        {{- '<|start|>assistant to=' + call.function.name + '<|channel|>analysis <|constrain|>xml<|message|>' -}}
+        {%- for key, value in call.function.arguments | items -%}
+          {{- '<rfl:parameter name="' + key + '">\n' -}}
+          {%- if value is string -%}{{- value -}}{%- else -%}{{- value | tojson -}}{%- endif -%}
+          {{- '\n</rfl:parameter>\n' -}}
+        {%- endfor -%}
+        {{- '<|call|>' -}}
+      {%- endfor -%}
+    {%- elif message.content -%}
+      {{- '<|start|>assistant<|channel|>final<|message|>' + message.content + '<|return|>' -}}
+    {%- endif -%}
+  {%- elif message.role == 'tool' -%}
+    {{- '<|start|>functions.' + (message.name or 'tool') + ' to=assistant<|channel|>commentary<|message|>' + message.content + '<|end|>' -}}
+  {%- endif -%}
+{%- endfor -%}
+{%- if add_generation_prompt -%}{{- '<|start|>assistant' -}}{%- endif -%}

@@ -57,6 +57,9 @@ class MultimodalIT extends IntegrationTestBase {
             assertEquals(0.5f, data.getFloat(4));
         }
         
+        byte[] notMedia = "plain text".getBytes();
+        assertEquals(Media.Info.Type.UNKNOWN, Media.probe(notMedia, VideoOptions.defaults().withDecoder(file -> null)).type());
+        
         assertThrows(IllegalArgumentException.class, () -> Media.fromRgb(2, 2, rgb));
         assertThrows(IllegalArgumentException.class, () -> Media.fromAudio(new float[0]));
     }
@@ -119,6 +122,107 @@ class MultimodalIT extends IntegrationTestBase {
                     guessing.prefill(projector, prompt);
                     assertEquals(answer, guessing.generateToString(20));
                 }
+            }
+        }
+    }
+    
+    /** A red video of eight frames, from Java */
+    private static final class RedVideo implements VideoDecoder {
+        volatile boolean closed;
+        volatile int frames;
+        
+        @Override
+        public Video open(byte[] file) {
+            if (file.length < 4 || file[0] != 'R' || file[1] != 'E' || file[2] != 'D') return null;
+            return new Video() {
+                @Override public int width() { return 128; }
+                @Override public int height() { return 128; }
+                @Override public float fps() { return 4; }
+                @Override public int frameCount() { return 8; }
+                
+                @Override
+                public boolean readFrame(byte[] rgb, int width, int height) {
+                    if (frames >= 8) return false;
+                    frames++;
+                    if (rgb != null) {
+                        for (int i = 0; i < rgb.length; i += 3) rgb[i] = (byte) 255;
+                    }
+                    return true;
+                }
+                
+                @Override
+                public void close() {
+                    closed = true;
+                }
+            };
+        }
+    }
+    
+    @Test
+    @DisplayName("Should read a video with a decoder of the application's own, into one prompt only")
+    void shouldReadVideoWithOwnDecoder() {
+        assumeTrue(MultimodalProjector.isAvailable() && MODEL != null && MMPROJ != null, "No vision model given");
+        ModelConfig config = ModelConfig.Builder.create().contextSize(4096).batchSize(2048).build();
+        RedVideo decoder = new RedVideo();
+        byte[] file = "RED video".getBytes();
+        VideoOptions options = VideoOptions.defaults().withDecoder(decoder).withTimestampInterval(1000);
+        assertEquals(Media.Info.Type.VIDEO, Media.probe(file, options).type());
+        assertEquals(8, Media.probe(file, options).frameCount());
+        try (LlamaModel model = new LlamaModel(MODEL, config);
+             MultimodalProjector projector = new MultimodalProjector(model, MMPROJ, ProjectorConfig.builder().warmup(false).build());
+             LlamaContext context = new LlamaContext(model, config)) {
+            String text = "<|im_start|>User:" + projector.getMarker() + "What color is this video?<end_of_utterance>\nAssistant:";
+            try (Media video = Media.fromBytes(projector, file, options);
+                 MediaPrompt prompt = projector.tokenize(text, video);
+                 GenerationSession session = GenerationSession.builder().model(model).context(context)
+                         .sampler(LlamaSampler.SamplerConfig.greedy()).build()) {
+                assertTrue(video.isVideo());
+                assertEquals(8, decoder.frames);
+                assertTrue(prompt.getChunks().stream().filter(c -> c.type() == MediaPrompt.ChunkType.IMAGE).count() >= 8);
+                String written = prompt.getChunks().stream().filter(c -> c.type() == MediaPrompt.ChunkType.TEXT)
+                        .map(c -> model.detokenize(c.tokens(), true, false)).reduce("", String::concat);
+                assertTrue(written.contains("[0m1.00s]"), written);
+                assertThrows(IllegalStateException.class, () -> projector.tokenize(text, video));
+                
+                session.prefill(projector, prompt);
+                String answer = session.generateToString(20);
+                assertTrue(answer.toLowerCase().contains("red"), answer);
+            }
+            assertTrue(decoder.closed);
+            assertThrows(IllegalArgumentException.class, () -> Media.fromBytes(projector, "not a video".getBytes(), options));
+        }
+    }
+    
+    @Test
+    @DisplayName("Should read a video file with ffmpeg")
+    void shouldReadVideoFile(@TempDir Path directory) throws Exception {
+        assumeTrue(MultimodalProjector.isAvailable() && MODEL != null && MMPROJ != null, "No vision model given");
+        Path file = directory.resolve("blue.mp4");
+        Process ffmpeg;
+        try {
+            ffmpeg = new ProcessBuilder("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=128x128:d=2", "-pix_fmt", "yuv420p", file.toString())
+                    .redirectErrorStream(true).start();
+        } catch (java.io.IOException e) {
+            assumeTrue(false, "ffmpeg is not installed");
+            return;
+        }
+        assumeTrue(ffmpeg.waitFor() == 0 && Files.exists(file), "ffmpeg could not make the video");
+        ModelConfig config = ModelConfig.Builder.create().contextSize(4096).batchSize(2048).build();
+        try (LlamaModel model = new LlamaModel(MODEL, config);
+             MultimodalProjector projector = new MultimodalProjector(model, MMPROJ, ProjectorConfig.builder().warmup(false).build());
+             LlamaContext context = new LlamaContext(model, config)) {
+            assumeTrue(projector.supportsVideo(), "libmtmd is built without MTMD_VIDEO");
+            assertEquals(Media.Info.Type.VIDEO, Media.probe(Files.readAllBytes(file), VideoOptions.defaults()).type());
+            String text = "<|im_start|>User:" + projector.getMarker() + "What color is this video?<end_of_utterance>\nAssistant:";
+            try (Media video = Media.fromFile(projector, file, VideoOptions.defaults().withFps(2));
+                 MediaPrompt prompt = projector.tokenize(text, video);
+                 GenerationSession session = GenerationSession.builder().model(model).context(context)
+                         .sampler(LlamaSampler.SamplerConfig.greedy()).build()) {
+                assertTrue(video.isVideo());
+                assertTrue(prompt.getChunks().stream().filter(c -> c.type() == MediaPrompt.ChunkType.IMAGE).count() >= 4);
+                session.prefill(projector, prompt);
+                String answer = session.generateToString(20);
+                assertTrue(answer.toLowerCase().contains("blue"), answer);
             }
         }
     }

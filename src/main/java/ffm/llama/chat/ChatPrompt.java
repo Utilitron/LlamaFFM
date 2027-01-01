@@ -10,6 +10,7 @@ import ffm.llama.sampling.LlamaSampler;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * A rendered chat prompt, with what llama.cpp works out from the template to read the model's answer: a parser for
@@ -30,10 +31,22 @@ public final class ChatPrompt {
     private final List<String> additionalStops;
     private final String thinkingStartTag;
     private final List<String> thinkingEndTags;
+    private final boolean supportsThinking;
+    /** Makes the mapper that turns the parse into a message */
+    private final Supplier<ChatPegMapper> mapper;
     
     ChatPrompt(List<Template.Part> parts, String generationPrompt, PegArena parser, String grammar, boolean grammarLazy,
                List<GrammarTrigger> grammarTriggers, List<String> preservedTokens, List<String> additionalStops,
                String thinkingStartTag, List<String> thinkingEndTags) {
+        this(parts, generationPrompt, parser, grammar, grammarLazy, grammarTriggers, preservedTokens, additionalStops, thinkingStartTag,
+                thinkingEndTags, (thinkingStartTag != null && !thinkingStartTag.isEmpty()) || !thinkingEndTags.isEmpty(), ChatPegMapper::new);
+    }
+    
+    ChatPrompt(List<Template.Part> parts, String generationPrompt, PegArena parser, String grammar, boolean grammarLazy,
+               List<GrammarTrigger> grammarTriggers, List<String> preservedTokens, List<String> additionalStops,
+               String thinkingStartTag, List<String> thinkingEndTags, boolean supportsThinking, Supplier<ChatPegMapper> mapper) {
+        this.supportsThinking = supportsThinking;
+        this.mapper = mapper;
         this.parts = List.copyOf(parts);
         this.generationPrompt = generationPrompt;
         this.parser = parser;
@@ -53,7 +66,7 @@ public final class ChatPrompt {
     
     ChatPrompt withParts(List<Template.Part> newParts) {
         return new ChatPrompt(newParts, generationPrompt, parser, grammar, grammarLazy, grammarTriggers, preservedTokens, additionalStops,
-                thinkingStartTag, thinkingEndTags);
+                thinkingStartTag, thinkingEndTags, supportsThinking, mapper);
     }
     
     /** The prompt's text, in pieces */
@@ -126,7 +139,7 @@ public final class ChatPrompt {
     
     /** Whether the template's model can reason before its answer */
     public boolean supportsThinking() {
-        return !thinkingStartTag.isEmpty() || !thinkingEndTags.isEmpty();
+        return supportsThinking;
     }
     
     /** The tag that starts reasoning, or an empty string */
@@ -183,7 +196,7 @@ public final class ChatPrompt {
         if (result.fail() && !(partial && result.end() > 0)) {
             throw new IllegalArgumentException("The model produced output that does not match the expected format");
         }
-        ChatPegMapper mapper = new ChatPegMapper();
+        ChatPegMapper mapper = this.mapper.get();
         mapper.fromAst(ctx.ast(), result);
         List<ToolCall> calls = new ArrayList<>();
         for (ChatPegMapper.ToolCallBuilder call : mapper.toolCalls) calls.add(new ToolCall(call.id, call.name, call.arguments));
