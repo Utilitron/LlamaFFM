@@ -6,7 +6,7 @@
 [![Java 22+](https://img.shields.io/badge/Java-22%2B-blue)](https://openjdk.org/jeps/454)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-LlamaFFM calls the [llama.cpp](https://github.com/ggml-org/llama.cpp) library directly, inside your JVM, through Java's Foreign Function & Memory API (Project Panama). The jar is pure Java with no dependencies and no native glue code.
+LlamaFFM calls the [llama.cpp](https://github.com/ggml-org/llama.cpp) library directly, inside your JVM, through Java's Foreign Function & Memory API (Project Panama). Point it to your llama.cpp library and load a model. The jar is pure Java with no dependencies.
 
 ```java
 try (var llm = new LlmService()) {
@@ -20,30 +20,39 @@ try (var llm = new LlmService()) {
 
 *The [quick start](#quick-start) at real speed, on 4 CPU cores without a GPU.*
 
+- **Any recent llama.cpp**, with the backend it was built for: CPU, CUDA, ROCm, Vulkan or Metal
 - **Chat** with streaming, using the chat template inside the model file
 - **Embeddings** for search and RAG
-- **Grammars** that force the output into a format, such as JSON
+- **JSON schemas and grammars** that force the output into a format
 - **Long replies** that continue past the context size, on models that support it
 - **Several requests at once**, through a pool of contexts per model
-- **MoE models larger than your GPU**, with the most used experts cached in GPU memory (experimental, coming in 1.1.0)
+- **MoE models larger than your GPU**, with the most used experts cached in GPU memory (experimental)
+- **More of llama.cpp:** LoRA adapters, speculative decoding, reranking, quantizing and training
 - **[Spring AI](#spring-ai)** chat and embedding models, with tool calling
-
-<!-- TODO before announcing 1.1.0: our own speed numbers, with the GPU, model, quantization and llama.cpp build. -->
 
 ## Quick Start
 
-You need JDK 22 or later. These commands are for Linux x64. See [other platforms](#getting-llamacpp).
+You need JDK 22 or later, and Git, CMake and a C++ compiler to build llama.cpp. These commands are for Linux.
 
-**1. Download llama.cpp, LlamaFFM and a small model** (about 1.1 GB):
+**1. Build llama.cpp**, or skip this step if you already have a build. [Any from August 2026 on](#pointing-to-llamacpp) works:
 
 ```bash
-curl -L https://github.com/ggml-org/llama.cpp/releases/download/b13741/llama-b13741-bin-ubuntu-x64.tar.gz | tar xz
-cd llama-b13741
-curl -LO https://github.com/Utilitron/LlamaFFM/releases/download/v1.0.0/LlamaFFM-1.0.0.jar
+git clone --depth 1 https://github.com/ggml-org/llama.cpp
+cmake -S llama.cpp -B llama.cpp/build
+cmake --build llama.cpp/build --config Release --target llama -j
+export LLAMA_LIB_PATH="$PWD/llama.cpp/build/bin/libllama.so"
+```
+
+This builds the newest llama.cpp for the CPU. If it is too new for LlamaFFM, add `-b b13885` to the first command to get the build we test with. For a GPU, add its option to the second command, such as `-DGGML_CUDA=ON` or `-DGGML_VULKAN=ON`. See [llama.cpp's build guide](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md).
+
+**2. Download LlamaFFM and a small model** (about 1.1 GB):
+
+```bash
+curl -LO https://repo1.maven.org/maven2/io/github/utilitron/LlamaFFM/1.1.0/LlamaFFM-1.1.0.jar
 curl -LO https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
 ```
 
-**2. Save this as `Chat.java`** in the same `llama-b13741` directory:
+**3. Save this as `Chat.java`** in the same directory:
 
 ```java
 import ffm.llama.message.ChatMessage;
@@ -67,32 +76,27 @@ public class Chat {
 }
 ```
 
-**3. Run it.** There is nothing to compile:
+**4. Run it:**
 
 ```bash
-export LLAMA_LIB_PATH="$PWD/libllama.so"
-java --enable-native-access=ALL-UNNAMED -cp LlamaFFM-1.0.0.jar Chat.java
+java --enable-native-access=ALL-UNNAMED -cp LlamaFFM-1.1.0.jar Chat.java
 ```
-
-If loading the model fails, check that you started Java inside the `llama-b13741` directory. llama.cpp's prebuilt libraries look for their CPU and GPU backends in the working directory.
 
 ## Add It to Your Project
 
-LlamaFFM is not on Maven Central yet. Download `LlamaFFM-1.0.0.jar` from the [1.0.0 release](https://github.com/Utilitron/LlamaFFM/releases/tag/v1.0.0) and add it to your local Maven repository:
-
-```bash
-mvn org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file -Dfile=LlamaFFM-1.0.0.jar
-```
+LlamaFFM is on Maven Central. llama.cpp is a [separate install](#pointing-to-llamacpp).
 
 ```xml
 <dependency>
     <groupId>io.github.utilitron</groupId>
     <artifactId>LlamaFFM</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
 </dependency>
 ```
 
-The `main` branch holds the next version, `1.1.0-SNAPSHOT`. To build and install it:
+Start your application with `--enable-native-access=ALL-UNNAMED` to avoid Java's warning about native code.
+
+To build the `main` branch yourself:
 
 ```bash
 git clone https://github.com/Utilitron/LlamaFFM.git
@@ -100,55 +104,28 @@ cd LlamaFFM
 mvn clean install
 ```
 
-## Getting llama.cpp
+## Pointing to llama.cpp
 
-Point LlamaFFM to your llama.cpp library. **LlamaFFM 1.1.0, now on `main`, works with any build from b10398 (August 2026) on**, see [Pointing to llama.cpp](#pointing-to-llamacpp-110). The released 1.0.0 is stricter: it works with build b13741 only, and refuses others at startup.
+Tell LlamaFFM where your llama.cpp library is in one of two ways:
 
-### Pointing to llama.cpp (1.1.0)
+- Set `LLAMA_LIB_PATH` to the path of `libllama.so` (Linux), `libllama.dylib` (macOS) or `llama.dll` (Windows).
+- Put its directory on Java's library path, `java.library.path`.
 
-Set `LLAMA_LIB_PATH` to the llama library of any build from **b10398** (August 2026) on, whether you compiled it or downloaded it:
+Any shared library build from **b10398** (August 2026) on works, compiled or downloaded. Build b13885 is the one we test every change with.
 
-```bash
-export LLAMA_LIB_PATH=/path/to/llama.cpp/build/bin/libllama.so
-```
+To use a GPU, build llama.cpp for it and set `gpuLayers(99)` in `ModelConfig`.
 
-Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since b13885. LlamaFFM then reads the new structs from that build's `llama.h`, which it finds by itself in llama.cpp's source tree or installation. Elsewhere, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build.
+Newer builds work without any setup, unless llama.cpp changed one of its parameter structs since the builds that LlamaFFM knows, which go up to b13885. LlamaFFM then reads the new structs from that build's `llama.h`. It finds the file by itself in llama.cpp's source tree or installation. Elsewhere, for example with a release download, it stops with an error that asks you to set `LLAMA_HEADER_PATH` to `include/llama.h` from the same build. The same goes for forks.
 
 On Windows, use b13800 or newer if your CPU has AMX, such as Intel Xeon from the 4th generation (Sapphire Rapids) on. Older builds corrupt the heap and crash when they close a model whose weights were repacked for AMX, which happens for Q4_0, Q4_1, Q8_0, Q4_K, Q5_K, Q6_K and IQ4_XS weights on the CPU. With an older build, load such models with `ModelConfig` `repackWeights(false)`.
 
+LlamaFFM is tested on the CPU on Linux, Windows (both x64 and arm64) and macOS (arm64), and with 12 llama.cpp releases on Linux. On a GPU, only Vulkan is tested so far, with a Radeon RX 6650 XT. If you try CUDA, ROCm or Metal, please [open an issue](https://github.com/Utilitron/LlamaFFM/issues) and say how it went.
+
 If nothing fits the library, LlamaFFM refuses to start and says why. If your build lacks something, only that setting or function fails, with an `UnsupportedOperationException` that names it. `LlamaBindings.has("llama_...")` tells whether the library has a function.
-
-### For LlamaFFM 1.0.0: Build b13741
-
-[llama.cpp's b13741 release](https://github.com/ggml-org/llama.cpp/releases/tag/b13741) has prebuilt libraries:
-
-| Platform | File | Tested with LlamaFFM |
-|----------|------|----------------------|
-| Linux x64, CPU | `llama-b13741-bin-ubuntu-x64.tar.gz` | Yes |
-| Linux x64, Vulkan GPU | `llama-b13741-bin-ubuntu-vulkan-x64.tar.gz` | Not this build. Vulkan was tested with build 8562 |
-| Linux ARM64, CPU | `llama-b13741-bin-ubuntu-arm64.tar.gz` | Not yet |
-| macOS, Apple silicon | `llama-b13741-bin-macos-arm64.tar.gz` | Not yet |
-| Windows x64, CPU | `llama-b13741-bin-win-cpu-x64.zip` | Not yet |
-| Windows x64, Vulkan GPU | `llama-b13741-bin-win-vulkan-x64.zip` | Not yet |
-
-If you try one that is not tested yet, please [open an issue](https://github.com/Utilitron/LlamaFFM/issues) and say how it went.
-
-Tell LlamaFFM where the library is in one of two ways:
-
-- Set `LLAMA_LIB_PATH` to the absolute path of `libllama.so` (Linux), `libllama.dylib` (macOS) or `llama.dll` (Windows).
-- Put the library's directory on the system library path: `LD_LIBRARY_PATH` on Linux, `PATH` on Windows.
-
-With the prebuilt libraries, also start Java in the library's directory. If you [build llama.cpp yourself](https://github.com/ggml-org/llama.cpp/blob/b13741/docs/build.md) with shared libraries, its backends are linked in by default and any working directory is fine.
-
-To use a GPU, take a build for it and set `gpuLayers(99)` in `ModelConfig`.
-
-On Windows, with a CPU that has AMX (Intel Xeon from the 4th generation on), b13741 can crash when it closes a model with Q4_0, Q4_1, Q8_0 or K-quant weights on the CPU. It is a llama.cpp bug, fixed in b13800. LlamaFFM 1.0.0 cannot avoid it, because it works with b13741 only: use LlamaFFM 1.1.0 with b13800 or newer.
 
 ---
 
 ## Configuration
-
-Settings marked **1.1.0** are on the `main` branch and not in the 1.0.0 release.
 
 ```java
 ModelConfig config = ModelConfig.Builder.create()
@@ -171,13 +148,13 @@ String model = llm.loadModel("/path/to/model.gguf", config);
 | `cpuThreads` | Threads for CPU inference | #cores |
 | `flashAttention` | Enable Flash Attention | false |
 | `embeddings` | Enable embedding mode | false |
-| `cacheTypeK` / `cacheTypeV` | KV cache type: `F32`, `F16`, `BF16`, `F8_E4M3` (FP8), `Q8_0`, `Q5_1`, `Q5_0`, `Q4_1`, `Q4_0` or `IQ4_NL`. The `Q` and `IQ` types need `flashAttention` when used for values. 1.0.0 supports `F16`, `Q8_0` and `Q4_0`; the others are **1.1.0** | `F16` |
-| `cpuMoe` | **1.1.0** · Keep the experts of all Mixture of Experts (MoE) layers in RAM | false |
-| `cpuMoeLayers` | **1.1.0** · Keep the experts of the first N layers in RAM | 0 |
-| `moeCacheMiB` | **1.1.0** · GPU cache for the experts in RAM, in MiB per context (experimental) | 0 (off) |
-| `moeCacheCpuShare` | **1.1.0** · Share of the cache misses computed on the CPU, 0 to 1 (experimental) | 0 |
+| `cacheTypeK` / `cacheTypeV` | KV cache type: `F32`, `F16`, `BF16`, `F8_E4M3` (FP8), `Q8_0`, `Q5_1`, `Q5_0`, `Q4_1`, `Q4_0` or `IQ4_NL`. The `Q` and `IQ` types need `flashAttention` when used for values | `F16` |
+| `cpuMoe` | Keep the experts of all Mixture of Experts (MoE) layers in RAM | false |
+| `cpuMoeLayers` | Keep the experts of the first N layers in RAM | 0 |
+| `moeCacheMiB` | GPU cache for the experts in RAM, in MiB per context (experimental) | 0 (off) |
+| `moeCacheCpuShare` | Share of the cache misses computed on the CPU, 0 to 1 (experimental) | 0 |
 
-**1.1.0** · The builder has more settings, off or at llama.cpp's defaults unless you change them:
+The builder has more settings, off or at llama.cpp's defaults unless you change them:
 
 | Purpose | Settings |
 |---------|----------|
@@ -191,7 +168,7 @@ String model = llm.loadModel("/path/to/model.gguf", config);
 | CPU cores | `threadPlacement` |
 | Changing behavior | `loraAdapters`, `controlVectors` |
 
-### Choosing GPUs (1.1.0)
+### Choosing GPUs
 
 `ComputeDevice.list()` names the devices that llama.cpp can use, with their free memory. Give those names to `devices`:
 
@@ -209,7 +186,7 @@ ModelConfig config = ModelConfig.Builder.create()
 - On a server with several CPUs, call `BackendBindings.initNuma(NumaStrategy.DISTRIBUTE)` before loading a model.
 - For a split model whose file names don't follow llama.cpp's pattern, pass the list of files to `LlamaModel`.
 
-### LoRA Adapters and Control Vectors (1.1.0)
+### LoRA Adapters and Control Vectors
 
 A LoRA adapter adds training to a model without replacing its file. A control vector steers a model in one direction, such as a happier tone. Both are GGUF files, each with a strength:
 
@@ -222,7 +199,7 @@ ModelConfig config = ModelConfig.Builder.create()
 
 To change them while a model is loaded, use `model.loadLoraAdapter(path)` with `context.setLoraAdapters(Map.of(adapter, 0.5f))`, and `context.setControlVector(ControlVector.load(path))`.
 
-### Running MoE Models Larger than the GPU (1.1.0)
+### Running MoE Models Larger than the GPU
 
 Keep the experts in RAM and the rest of the model on the GPU, and give the most used experts a cache in GPU memory:
 
@@ -263,7 +240,7 @@ LlamaSampler.SamplerConfig custom = LlamaSampler.SamplerConfig.builder()
     .build();
 ```
 
-**Other samplers (1.1.0)** are off until you set them on the builder:
+**Other samplers** are off until you set them on the builder:
 
 | Setting | Effect |
 |---------|--------|
@@ -285,9 +262,9 @@ LlamaSampler.SamplerConfig lessRepetitive = LlamaSampler.SamplerConfig.builder()
 
 `gpuSampling(true)` on the builder runs these on the GPU as part of the decode, so that the scores of the whole vocabulary need not be copied to the CPU for each token. What the GPU cannot do, such as DRY or a grammar, still runs on the CPU, with everything after it. llama.cpp marks this as experimental. With `dynamicTemperature` after `topP` or `minP`, llama.cpp's GPU sampler also counts the tokens those already dropped, so it picks another temperature than on the CPU, and the text can differ.
 
-In 1.1.0, a grammar can also start partway through the output, for example at a tool call: `LlamaGrammar.startingAt(gbnf, "<tool_call>")`.
+A grammar can also start partway through the output, for example at a tool call: `LlamaGrammar.startingAt(gbnf, "<tool_call>")`.
 
-**JSON schemas (1.1.0)** make the model write only JSON that matches them:
+**JSON schemas** make the model write only JSON that matches them:
 
 ```java
 String schema = """
@@ -298,7 +275,7 @@ SamplerConfig config = SamplerConfig.builder().grammar(LlamaGrammar.fromJsonSche
 
 `ModelConfig.jsonSchema(schema)` does the same for every generation with the model. `JsonSchemaGrammar` turns a schema into the grammar, as llama.cpp does, and `Json` reads and writes JSON without any dependency.
 
-### Saving and Restoring Text (1.1.0)
+### Saving and Restoring Text
 
 `ContextStateIO` keeps a processed prompt, so it doesn't have to be processed again, even after a restart. The 0 is the sequence, which only changes if you use several:
 
@@ -329,7 +306,7 @@ model.recommendedSampling();  // a SamplerConfig builder with the settings the m
 
 `LibraryInfo.read()` tells which llama.cpp library is loaded and what it supports.
 
-### Quantizing Models (1.1.0)
+### Quantizing Models
 
 Make a smaller version of a model, best from the F16 or BF16 file:
 
@@ -347,7 +324,7 @@ ModelQuantizer.quantize(Path.of("model-f16.gguf"), Path.of("model-iq3.gguf"), co
 
 `LlamaModel.save` writes a loaded model to a file. For this, load it with `repackWeights(false)`.
 
-### Training (1.1.0)
+### Training
 
 Fine-tune a model on your own text, so that it continues texts like it. llama.cpp marks this as experimental. It needs llama.cpp b11320 or newer, and trains only 32-bit float weights, which in a quantized model are just the few norm weights, so first make an F32 copy, and load it with `useMmap(false)`:
 
@@ -364,7 +341,7 @@ try (LlamaModel model = new LlamaModel("model-f32.gguf", config)) {
 
 The weights, their gradients and two more copies for the AdamW optimizer must fit in memory, about 16 bytes for each parameter. `LlamaModel.withNewWeights` makes a model with fresh weights, to train it from scratch.
 
-### Reranking and Classification (1.1.0)
+### Reranking and Classification
 
 A reranking model sorts search results by how well they answer a question. Load it with `embeddings` and the `RANK` pooling type:
 
@@ -379,7 +356,7 @@ for (var result : llm.rerank(reranker, "What is the capital of France?", documen
 
 Scores are only comparable within one model. `llm.classify(model, text)` gives the score of each label of a classification model.
 
-### Batches and Encoder Models (1.1.0)
+### Batches and Encoder Models
 
 `LlamaBatch` can put a token in several sequences at once, and take embeddings in place of tokens with `addEmbedding`. Embeddings need a llama.cpp build with `llama_batch_ext`.
 
@@ -391,7 +368,7 @@ To stop a long prompt while the model is still reading it, set a check on the co
 context.setAbortCheck(() -> cancelled.get());
 ```
 
-### Speculative Decoding (1.1.0)
+### Speculative Decoding
 
 A drafter guesses the next few tokens, and the model checks all of them in one pass, so it writes several tokens for the cost of about one. The model keeps only the guesses it would have picked itself, so the text is the same as without a drafter, up to rounding. Checking several tokens in one pass rounds a little differently, which can swap two tokens whose scores are nearly equal. That showed on a GPU, where the text then went on differently.
 
@@ -413,7 +390,7 @@ try (LlamaModel small = new LlamaModel("qwen2.5-0.5b-instruct-q4_k_m.gguf", conf
 
 The 4096 is the draft model's context size. Another constructor takes a whole `ModelConfig` and how sure the draft model must be to keep guessing, 0.75 by default. Recurrent and hybrid models such as Mamba, encoder models, and sampling on the GPU can't be used with a drafter. On a CPU a draft model usually costs as much as it saves unless it is much smaller than the main model.
 
-### Chat Templates (1.1.0)
+### Chat Templates
 
 `ChatTemplate` renders a model's own Jinja chat template the way llama.cpp does, with a Java port of llama.cpp's template engine. It reads messages, tools, earlier tool calls and reasoning, and no extra library is needed.
 
@@ -447,9 +424,9 @@ Send the tool's answer back with `Message.assistant("", result.message().toolCal
 
 ---
 
-### Images and Audio (1.1.0)
+### Images and Audio
 
-Models that see or hear come with a second file, the projector, usually named `mmproj-*.gguf`. It needs llama.cpp's `libmtmd`, which LlamaFFM finds next to the llama library, or set `LLAMA_MTMD_PATH`. Builds from b10660 on work.
+Models that see or hear come with a second file, the projector, usually named `mmproj-*.gguf`. It needs llama.cpp's `libmtmd`, from b10660 or newer. Build it with `--target mtmd`. LlamaFFM finds it next to the llama library, or set `LLAMA_MTMD_PATH`.
 
 ```java
 try (MultimodalProjector projector = new MultimodalProjector(model, "mmproj-SmolVLM-256M-Instruct-Q8_0.gguf");
@@ -517,7 +494,7 @@ String answer = ChatClient.create(chatModel).prompt("Why is the sky blue?").call
 
 `mvn test` runs the unit tests, which need neither llama.cpp nor a model.
 
-The integration tests need the llama.cpp library and a GGUF model. Put the model in `src/test/resources`, then set `LLAMA_TEST_MODEL_RESOURCE` to its file name:
+The integration tests need your llama.cpp library and a GGUF model. Put the model in `src/test/resources`, then set `LLAMA_TEST_MODEL_RESOURCE` to its file name:
 
 ```bash
 export LLAMA_LIB_PATH=/path/to/libllama.so
@@ -533,7 +510,7 @@ The MoE cache test also needs a llama.cpp build with a GPU backend, and `LLAMA_T
 
 Bug reports, questions and pull requests are welcome. Good places to start:
 
-- Try LlamaFFM on macOS, Windows or a GPU and report what happens.
+- Try LlamaFFM with CUDA, ROCm or Metal and report what happens.
 - Add llama.cpp functions that are not covered yet.
 - Improve the documentation and examples.
 
