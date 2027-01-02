@@ -1,7 +1,8 @@
 package ffm.llama;
 
 import ffm.llama.binding.LlamaLoader;
-import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
 
 import java.net.URI;
 import java.nio.file.Path;
@@ -14,8 +15,13 @@ import java.nio.file.Path;
  * <p>
  * Usage: {@code class MyIT extends IntegrationTestBase}
  */
-@EnabledIf("nativeLibraryAvailable")
 public abstract class IntegrationTestBase {
+    
+    /** Skips every test of the class, and of its nested classes, without a library */
+    @BeforeAll
+    static void requireNativeLibrary() {
+        Assumptions.assumeTrue(nativeLibraryAvailable(), "The llama.cpp library is not available");
+    }
     
     /**
      * Tries to load the native library the way LlamaFFM does: from LLAMA_LIB_PATH

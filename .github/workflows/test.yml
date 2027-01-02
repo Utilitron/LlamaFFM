@@ -33,6 +33,21 @@ jobs:
           path: test-model.gguf
           retention-days: 1
 
+  # The release and the README's "mvn clean install" build without llama.cpp: the unit tests must pass there, and
+  # the integration tests must skip
+  without-llama:
+    name: Without llama.cpp
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      - name: Build and test
+        run: mvn -B -ntp clean install -Pintegration-tests
+
   test:
     needs: model
     strategy:

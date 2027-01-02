@@ -2,7 +2,14 @@
 
 ## Once: set up Maven Central
 
-1. Sign in at [central.sonatype.com](https://central.sonatype.com) **with GitHub**, as `Utilitron`. This gives you the verified namespace `io.github.utilitron`. Check it under *Publish > Namespaces*.
+1. Sign in at [central.sonatype.com](https://central.sonatype.com), with the Google account. Open *View Namespaces* from the menu under your name, and check that `io.github.utilitron` is there and verified. If it is not:
+   1. Press *Add Namespace*, enter `io.github.utilitron` and submit it.
+   2. Copy the namespace's *Verification Key* from its card.
+   3. On GitHub, as `Utilitron`, create a public, empty repository named exactly that key.
+   4. Press *Verify Namespace*, then *Confirm*. It changes to *Verification Pending*, and to *Verified* once Sonatype has found the repository, usually within minutes.
+   5. Delete the repository again.
+
+   Only a GitHub sign-in verifies `io.github.utilitron` by itself. [Sonatype's guide](https://central.sonatype.org/register/namespace/) has the details.
 2. Create a user token on the account page. It has a username and a password.
 3. Create a signing key, and publish its public half:
    ```bash
@@ -29,6 +36,7 @@
 2. Run the workflow [Upload release to Maven Central](.github/workflows/release.yml) on the tag. It tests on every platform, builds the jar, signs it and uploads it. The jar does not contain llama.cpp.
 3. Look at the upload under *Publish > Deployments* on central.sonatype.com, and press **Publish**. A published version can never be changed or deleted.
 4. Update the version in the README's install steps. For 1.1.0, merge [pull request 28](https://github.com/Utilitron/LlamaFFM/pull/28), which rewrites them for Maven Central.
-5. Release LlamaFFM-SpringAI after it, because it depends on LlamaFFM.
+5. Set `pom.xml` to the next version with `-SNAPSHOT`, such as `1.2.0-SNAPSHOT`, and merge it.
+6. Release LlamaFFM-SpringAI after it, because it depends on LlamaFFM.
 
 To see what a release contains without uploading anything, set `MAVEN_GPG_KEY` and `MAVEN_GPG_PASSPHRASE` and run `mvn clean verify -Prelease,central`.

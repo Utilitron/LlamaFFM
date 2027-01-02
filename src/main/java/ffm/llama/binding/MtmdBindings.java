@@ -22,10 +22,6 @@ import static java.lang.foreign.ValueLayout.*;
  */
 public final class MtmdBindings {
     
-    static {
-        LlamaBindings.init();
-    }
-    
     private static final Linker LINKER = Linker.nativeLinker();
     private static final SymbolLookup LOOKUP;
     private static final String PROBLEM;
@@ -34,6 +30,7 @@ public final class MtmdBindings {
         SymbolLookup lookup = null;
         String problem = null;
         try {
+            LlamaBindings.init();
             lookup = open();
             if (lookup.find("mtmd_helper_init_opt_default").isEmpty()) {
                 problem = "The loaded libmtmd is older than b10660, which LlamaFFM needs for images and audio";
@@ -42,6 +39,10 @@ public final class MtmdBindings {
         } catch (IllegalArgumentException e) {
             problem = "libmtmd was not found: " + e.getMessage()
                     + ". It comes with llama.cpp's releases. Put it next to the llama library, or set LLAMA_MTMD_PATH to it";
+        } catch (LinkageError e) {
+            // Without the llama library, libmtmd cannot be used either: isAvailable() says so, with the reason
+            Throwable reason = e instanceof ExceptionInInitializerError && e.getCause() != null ? e.getCause() : e;
+            problem = reason.getMessage() != null ? reason.getMessage() : reason.toString();
         }
         LOOKUP = lookup;
         PROBLEM = problem;
@@ -273,8 +274,8 @@ public final class MtmdBindings {
     
     static {
         // Send libmtmd's messages through the same logger as llama.cpp's
-        MemorySegment logger = LlamaBindings.logStub();
-        if (LOOKUP != null && logger != null) {
+        MemorySegment logger = LOOKUP == null ? null : LlamaBindings.logStub();
+        if (logger != null) {
             try {
                 bind("mtmd_helper_log_set", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS)).invokeExact(logger, MemorySegment.NULL);
             } catch (Throwable t) {
