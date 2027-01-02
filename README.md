@@ -275,6 +275,22 @@ SamplerConfig config = SamplerConfig.builder().grammar(LlamaGrammar.fromJsonSche
 
 `ModelConfig.jsonSchema(schema)` does the same for every generation with the model. `JsonSchemaGrammar` turns a schema into the grammar, as llama.cpp does, and `Json` reads and writes JSON without any dependency.
 
+### Long Conversations
+
+Each call to `LlmService` takes the whole conversation, but the model only reads what its context does not hold yet. The next turn of a long chat starts almost at once. `GenerationResult.reusedTokens()` tells how much was kept.
+
+Each context of the pool remembers one conversation, so choose a pool size of at least the number of chats that go on at the same time. Models that cannot go back in their text, such as Qwen 3.5 and Gemma 3, keep up to 4 small checkpoints per context in RAM for this.
+
+An answer can differ in rounding from one where the whole conversation was read, and so continue with other words. If you need answers that do not depend on earlier calls, use `llm.setPromptReuse(false)`.
+
+With your own `GenerationSession`, pass each whole prompt to `session.replacePrompt(tokens)` in place of `reset` and `prefill`. If you make a new session for each answer, give them all the same `PromptCache`:
+
+```java
+PromptCache cache = new PromptCache(context);
+GenerationSession session = GenerationSession.builder().model(model).context(context).promptCache(cache).build();
+int reused = session.replacePrompt(tokens);
+```
+
 ### Saving and Restoring Text
 
 `ContextStateIO` keeps a processed prompt, so it doesn't have to be processed again, even after a restart. The 0 is the sequence, which only changes if you use several:
@@ -499,6 +515,7 @@ The integration tests need your llama.cpp library and a GGUF model. Put the mode
 ```bash
 export LLAMA_LIB_PATH=/path/to/libllama.so
 export LLAMA_TEST_MODEL_RESOURCE=model.gguf
+export LLAMA_TEST_HYBRID_MODEL_RESOURCE=hybrid.gguf   # optional, a hybrid model such as LFM2 or Qwen 3.5
 mvn verify -Pintegration-tests
 ```
 

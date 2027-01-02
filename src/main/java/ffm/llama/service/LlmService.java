@@ -18,6 +18,7 @@ import ffm.llama.context.state.ContextStateManager;
 import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.session.GenerationResult;
 import ffm.llama.session.GenerationSession;
+import ffm.llama.session.PromptCache;
 import ffm.llama.session.strategy.ContextStrategy;
 import ffm.llama.utils.LlmToolGrammar;
 import ffm.llama.utils.NativeCalls;
@@ -31,9 +32,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.*;
-import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.BiFunction;
@@ -63,6 +63,7 @@ public class LlmService implements AutoCloseable {
     private volatile int defaultPoolSize = 4;
     private volatile long contextBorrowTimeoutMs = 30_000;
     
+    private volatile boolean promptReuse = true;
     private volatile boolean verbose = false;
     
     /**
@@ -84,6 +85,15 @@ public class LlmService implements AutoCloseable {
     public void setContextBorrowTimeout(long timeoutMs) {
         if (timeoutMs < 0) throw new IllegalArgumentException("Timeout must be non‑negative");
         this.contextBorrowTimeoutMs = timeoutMs;
+    }
+    
+    /**
+     * Whether a prompt only reads what its context does not already hold, which makes the next turn of a long chat start
+     * much faster. On by default. Off, each call reads its whole prompt, and its answer does not depend on earlier
+     * calls even in rounding differences.
+     */
+    public void setPromptReuse(boolean promptReuse) {
+        this.promptReuse = promptReuse;
     }
     
     /**
@@ -155,7 +165,7 @@ public class LlmService implements AutoCloseable {
             loadedModels.put(modelName, pool);
             
             // Obtain first context for state restore / info (safe – pool is pre‑filled)
-            LlamaContext firstCtx = pool.availableContexts.peek();
+            LlamaContext firstCtx = pool.firstAvailable();
             
             // Check for cached state and restore if compatible
             CachedContextState cachedState = evictedStates.get(modelPath);
@@ -423,10 +433,12 @@ public class LlmService implements AutoCloseable {
             if (pool == null)
                 throw new IllegalArgumentException("Model not loaded: " + modelName);
 
+            int[] promptTokens = promptTokens(pool.model, conversation);
+            requireFits(promptTokens, pool.modelConfig);
             LlamaContext ctx = null;
             try {
-                ctx = pool.borrowContext(contextBorrowTimeoutMs);
-                return performGeneration(pool.model, ctx, pool.modelConfig, conversation, samplerConfig, maxTokens, callback);
+                ctx = pool.borrowContext(contextBorrowTimeoutMs, promptTokens);
+                return performGeneration(pool, ctx, promptTokens, samplerConfig, maxTokens, callback);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new RuntimeException("Interrupted while waiting for context", e);
@@ -438,47 +450,56 @@ public class LlmService implements AutoCloseable {
         }
     }
 
+    private int[] promptTokens(LlamaModel model, List<? extends LlmMessage> conversation) {
+        // Encoder models such as T5 take plain text. They have no chat template, and ChatML would confuse them
+        return model.hasEncoder() && model.getChatTemplate() == null
+                ? model.tokenize(conversation.stream().map(LlmMessage::content).collect(Collectors.joining("\n")), true, false)
+                : model.tokenizeGuarded(applyChatTemplate(
+                        model.getChatTemplate(), conversation, true, model.controlTokenGuard()::protect));
+    }
+    
+    /** Context overflow - prevents native crashes and undefined behavior */
+    private static void requireFits(int[] promptTokens, ModelConfig config) {
+        if (promptTokens.length > config.getContextSize()) {
+            throw new IllegalStateException(String.format(
+                    "Prompt exceeds context window: %d > %d", promptTokens.length, config.getContextSize()));
+        }
+    }
+    
+    private void readPrompt(GenerationSession session, int[] promptTokens) {
+        if (promptReuse) {
+            session.replacePrompt(promptTokens);
+        } else {
+            session.reset();
+            session.prefill(promptTokens);
+        }
+    }
+
     private GenerationResult performGeneration(
-            LlamaModel model,
+            ModelContextPool pool,
             LlamaContext ctx,
-            ModelConfig config,
-            List<? extends LlmMessage> conversation,
+            int[] promptTokens,
             LlamaSampler.SamplerConfig samplerConfig,
             int maxTokens,
             Predicate<String> callback
     ) {
-        // Encoder models such as T5 take plain text. They have no chat template, and ChatML would confuse them
-        int[] promptTokens = model.hasEncoder() && model.getChatTemplate() == null
-                ? model.tokenize(conversation.stream().map(LlmMessage::content).collect(Collectors.joining("\n")), true, false)
-                : model.tokenizeGuarded(applyChatTemplate(
-                        model.getChatTemplate(), conversation, true, model.controlTokenGuard()::protect));
-        
-        // Get context size from model config
-        int contextSize = config.getContextSize();
-        
-        // Context overflow - prevents native crashes and undefined behavior
-        if (promptTokens.length > contextSize) {
-            throw new IllegalStateException(String.format(
-                    "Prompt exceeds context window: %d > %d", promptTokens.length, contextSize));
-        }
-        
         // Use GenerationSession for the prefill and generation loop
         try (GenerationSession session = GenerationSession.builder()
-                .model(model)
+                .model(pool.model)
                 .context(ctx)
+                .promptCache(pool.promptCache(ctx))
                 .sampler(samplerConfig)
-                .contextStrategy(ContextStrategy.slidingWindow(contextSize))
+                .contextStrategy(ContextStrategy.slidingWindow(pool.modelConfig.getContextSize()))
                 .verbose(verbose)
                 .build()) {
             
-            session.reset();            // clear KV cache for fresh generation
-            session.prefill(promptTokens);
+            readPrompt(session, promptTokens);
             GenerationResult result = session.generateWhile(callback, maxTokens);
             
             if (verbose) System.out.println(session.getMetrics().summary());
             return result;
         } catch (Exception e) {
-            throw new RuntimeException("Generation failed for model: " + model.getPath(), e);
+            throw new RuntimeException("Generation failed for model: " + pool.model.getPath(), e);
         }
     }
     
@@ -518,10 +539,12 @@ public class LlmService implements AutoCloseable {
             for (Template.Part part : prompt.parts()) {
                 if (part.media()) throw new IllegalArgumentException("LlmService does not take images or audio. Use a MultimodalProjector.");
             }
+            int[] promptTokens = prompt.tokenize(pool.model);
+            requireFits(promptTokens, pool.modelConfig);
             LlamaContext ctx = null;
             try {
-                ctx = pool.borrowContext(contextBorrowTimeoutMs);
-                return performChat(pool.model, ctx, pool.modelConfig, prompt, samplerConfig, maxTokens, callback);
+                ctx = pool.borrowContext(contextBorrowTimeoutMs, promptTokens);
+                return performChat(pool, ctx, prompt, promptTokens, samplerConfig, maxTokens, callback);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new RuntimeException("Interrupted while waiting for context", e);
@@ -533,27 +556,23 @@ public class LlmService implements AutoCloseable {
         }
     }
     
-    private ChatResult performChat(LlamaModel model, LlamaContext ctx, ModelConfig config, ChatPrompt prompt,
+    private ChatResult performChat(ModelContextPool pool, LlamaContext ctx, ChatPrompt prompt, int[] promptTokens,
                                    LlamaSampler.SamplerConfig samplerConfig, int maxTokens, Predicate<ChatDelta> callback) {
-        int[] promptTokens = prompt.tokenize(model);
-        int contextSize = config.getContextSize();
-        if (promptTokens.length > contextSize) {
-            throw new IllegalStateException(String.format("Prompt exceeds context window: %d > %d", promptTokens.length, contextSize));
-        }
+        LlamaModel model = pool.model;
         LlamaSampler.LlamaGrammar grammar = samplerConfig.grammar != null ? null : prompt.samplerGrammar(model);
         ChatStream stream = new ChatStream(prompt, callback);
         try (GenerationSession session = GenerationSession.builder()
                 .model(model)
                 .context(ctx)
+                .promptCache(pool.promptCache(ctx))
                 .sampler(new LlamaSampler(samplerConfig, model.vocabPtr(), grammar))
-                .contextStrategy(ContextStrategy.slidingWindow(contextSize))
+                .contextStrategy(ContextStrategy.slidingWindow(pool.modelConfig.getContextSize()))
                 .verbose(verbose)
                 .build()) {
-            session.reset();
-            session.prefill(promptTokens);
+            readPrompt(session, promptTokens);
             GenerationResult result = session.generateWhile(stream::accept, maxTokens);
             if (stream.stopped) {
-                result = new GenerationResult(result.promptTokens(), result.generatedTokens(), GenerationResult.FinishReason.END_OF_GENERATION);
+                result = new GenerationResult(result.promptTokens(), result.generatedTokens(), GenerationResult.FinishReason.END_OF_GENERATION, result.reusedTokens());
             }
             if (verbose) System.out.println(session.getMetrics().summary());
             Message message = withToolCallIds(stream.finish(result.finishReason() != GenerationResult.FinishReason.END_OF_GENERATION));
@@ -930,7 +949,7 @@ public class LlmService implements AutoCloseable {
             if (pool == null) return false;
 
             String modelPath = pool.model.getPath();
-            LlamaContext firstCtx = pool.availableContexts.peek();
+            LlamaContext firstCtx = pool.firstAvailable();
             if (firstCtx != null) {
                 ContextStateManager.snapshotContext(pool.model, firstCtx, pool.modelConfig)
                     .ifPresentOrElse(state -> {
@@ -1085,8 +1104,11 @@ public class LlmService implements AutoCloseable {
     private static class ModelContextPool {
         final LlamaModel model;
         final ModelConfig modelConfig;
-        final BlockingQueue<LlamaContext> availableContexts;
-        final Set<LlamaContext> allContexts;
+        /** One permit for each available context */
+        private final Semaphore available = new Semaphore(0, true);
+        /** The least recently used first */
+        private final Deque<LlamaContext> availableContexts = new ArrayDeque<>();
+        final Map<LlamaContext, PromptCache> allContexts = new ConcurrentHashMap<>();
         volatile long lastUsedMs;
         volatile boolean closed = false;
         private ChatTemplate chatTemplate;
@@ -1094,14 +1116,12 @@ public class LlmService implements AutoCloseable {
         ModelContextPool(LlamaModel model, ModelConfig config, int poolSize) {
             this.model = model;
             this.modelConfig = config;
-            this.availableContexts = new LinkedBlockingQueue<>(poolSize);
-            this.allContexts = ConcurrentHashMap.newKeySet();
             this.lastUsedMs = System.currentTimeMillis();
             try {
                 for (int i = 0; i < poolSize; i++) {
                     LlamaContext ctx = new LlamaContext(model, config);
-                    availableContexts.offer(ctx);
-                    allContexts.add(ctx);
+                    allContexts.put(ctx, new PromptCache(ctx));
+                    returnContext(ctx);
                 }
             } catch (RuntimeException e) {
                 close();
@@ -1110,26 +1130,59 @@ public class LlmService implements AutoCloseable {
         }
         
         LlamaContext borrowContext(long timeoutMs) throws InterruptedException {
+            return borrowContext(timeoutMs, new int[0]);
+        }
+        
+        /** The available context that holds the most of this prompt, or else the least recently used one */
+        LlamaContext borrowContext(long timeoutMs, int[] prompt) throws InterruptedException {
             if (closed)
                 throw new IllegalStateException("Model context pool is closed");
-            LlamaContext ctx = timeoutMs > 0
-                    ? availableContexts.poll(timeoutMs, TimeUnit.MILLISECONDS)
-                    : availableContexts.take();
-            if (ctx == null)
+            if (timeoutMs <= 0) available.acquire();
+            else if (!available.tryAcquire(timeoutMs, TimeUnit.MILLISECONDS))
                 throw new LlmServiceTimeoutException("Context pool exhausted for model");
             lastUsedMs = System.currentTimeMillis();
-            return ctx;
+            synchronized (availableContexts) {
+                LlamaContext best = availableContexts.peekFirst();
+                int most = 0;
+                for (LlamaContext ctx : availableContexts) {
+                    if (prompt.length == 0) break;
+                    PromptCache cache = promptCache(ctx);
+                    int reusable = cache.countReusable(prompt);
+                    // A prompt that shares only a little, such as a short system prompt, is from another conversation
+                    if (reusable > most && reusable >= cache.getPromptTokens() / 2) {
+                        best = ctx;
+                        most = reusable;
+                    }
+                }
+                availableContexts.remove(best);
+                return best;
+            }
         }
         
         void returnContext(LlamaContext ctx) {
-            if (!closed && allContexts.contains(ctx))
-                availableContexts.offer(ctx);
+            if (closed || !allContexts.containsKey(ctx)) return;
+            synchronized (availableContexts) {
+                availableContexts.addLast(ctx);
+            }
+            available.release();
+        }
+        
+        LlamaContext firstAvailable() {
+            synchronized (availableContexts) {
+                return availableContexts.peekFirst();
+            }
+        }
+        
+        PromptCache promptCache(LlamaContext ctx) {
+            return allContexts.get(ctx);
         }
         
         void close() {
             closed = true;
-            for (LlamaContext ctx : allContexts) ctx.close();
-            availableContexts.clear();
+            for (LlamaContext ctx : allContexts.keySet()) ctx.close();
+            synchronized (availableContexts) {
+                availableContexts.clear();
+            }
             allContexts.clear();
         }
         
@@ -1140,7 +1193,11 @@ public class LlmService implements AutoCloseable {
         }
         
         int getPoolSize() { return allContexts.size(); }
-        int getAvailableCount() { return availableContexts.size(); }
+        int getAvailableCount() {
+            synchronized (availableContexts) {
+                return availableContexts.size();
+            }
+        }
     }
     
     /**

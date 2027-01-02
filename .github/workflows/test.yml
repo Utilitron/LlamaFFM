@@ -27,10 +27,11 @@ jobs:
           pip install gguf==0.19.0 numpy
           curl -sSfL -o vocab.gguf "https://raw.githubusercontent.com/ggml-org/llama.cpp/$LLAMA_BUILD/models/ggml-vocab-qwen2.gguf"
           python3 .github/make-test-model.py vocab.gguf test-model.gguf
+          python3 .github/make-test-model.py vocab.gguf test-model-hybrid.gguf hybrid
       - uses: actions/upload-artifact@v7
         with:
           name: test-model
-          path: test-model.gguf
+          path: test-model*.gguf
           retention-days: 1
 
   # The release and the README's "mvn clean install" build without llama.cpp: the unit tests must pass there, and
@@ -115,6 +116,7 @@ jobs:
         env:
           LLAMA_LIB_PATH: ${{ github.workspace }}/llama.cpp/${{ matrix.library }}
           LLAMA_TEST_MODEL_RESOURCE: test-model.gguf
+          LLAMA_TEST_HYBRID_MODEL_RESOURCE: test-model-hybrid.gguf
           # Fails the tests that need llama.cpp, instead of skipping them, if it does not load
           LLAMA_TEST_REQUIRED: 'true'
         run: mvn -B -ntp verify -Pintegration-tests

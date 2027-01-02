@@ -6,8 +6,14 @@ package ffm.llama.session;
  * @param promptTokens    Number of tokens in the prompt
  * @param generatedTokens Number of tokens generated
  * @param finishReason    Why generation ended
+ * @param reusedTokens    Number of the prompt's tokens that the context still held, so that they were not read again
  */
-public record GenerationResult(int promptTokens, int generatedTokens, FinishReason finishReason) {
+public record GenerationResult(int promptTokens, int generatedTokens, FinishReason finishReason, int reusedTokens) {
+    
+    /** A result whose whole prompt was read */
+    public GenerationResult(int promptTokens, int generatedTokens, FinishReason finishReason) {
+        this(promptTokens, generatedTokens, finishReason, 0);
+    }
     
     public enum FinishReason {
         /** The model ended its reply */

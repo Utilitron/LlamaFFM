@@ -33,6 +33,9 @@ public class GenerationSession implements AutoCloseable {
     
     private static final int DECODE_ABORTED = 2;
     
+    /** Less text than this is not worth a checkpoint. Longer than the start of an answer in any template */
+    private static final int CHECKPOINT_DISTANCE = 32;
+    
     private final LlamaModel model;
     private final LlamaContext context;
     private final LlamaSampler sampler;
@@ -43,14 +46,14 @@ public class GenerationSession implements AutoCloseable {
     private final BatchFactory batchFactory;
     
     /** The tokens in the KV cache, as far as they are known */
-    private int[] cachedTokens;
-    private int cachedCount;
+    private final PromptCache cache;
     private final Drafter drafter;
     private final int maxDraftTokens;
     /** Where in the last batch the logits for the next token are */
     private int sampleIndex = -1;
     private int cachePosition;
     private int promptTokens;
+    private int reusedTokens;
     private boolean readyToSample;
     private boolean closed;
     
@@ -66,7 +69,7 @@ public class GenerationSession implements AutoCloseable {
         this.drafter = builder.drafter;
         this.maxDraftTokens = builder.maxDraftTokens;
         
-        this.cachedTokens = new int[16];
+        this.cache = builder.promptCache != null ? builder.promptCache : new PromptCache(context);
         this.cachePosition = 0;
         this.closed = false;
         
@@ -109,7 +112,7 @@ public class GenerationSession implements AutoCloseable {
         sampler.acceptPrompt(Arrays.stream(tokens).filter(t -> t >= 0).toArray());
         
         int next = projector.evaluate(context, prompt, cachePosition, 0, true);
-        for (int i = 0; i < next - cachePosition; i++) appendToken(i < tokens.length ? tokens[i] : -1);
+        for (int i = 0; i < next - cachePosition; i++) cache.append(i < tokens.length ? tokens[i] : -1);
         int taken = next - cachePosition;
         cachePosition = next;
         if (promptTokens == 0) promptTokens = cachePosition;
@@ -153,8 +156,7 @@ public class GenerationSession implements AutoCloseable {
             
             if (encoder) {
                 encode(tokens);
-                cachedCount = 0;
-                appendToken(model.getDecoderStartToken());
+                cache.append(model.getDecoderStartToken());
                 sampleIndex = -1;
                 cachePosition = 1;
                 promptTokens = 1;
@@ -185,7 +187,7 @@ public class GenerationSession implements AutoCloseable {
             }
             
             // Update session state
-            for (int token : tokens) appendToken(token);
+            for (int token : tokens) cache.append(token);
             sampleIndex = -1;
             cachePosition += processed;
             if (promptTokens == 0) promptTokens = cachePosition;
@@ -202,8 +204,53 @@ public class GenerationSession implements AutoCloseable {
             return processed;
             
         } catch (Exception e) {
+            cache.invalidate();
             throw new InferenceException("Prefill failed", e);
         }
+    }
+    
+    /**
+     * Start a new text with this prompt, like {@link #reset} and {@link #prefill(int[])}, but keep what the context
+     * already holds of it. In a chat, where each prompt repeats the conversation, only the new messages are read.
+     * <p>
+     * The answer can differ slightly from one after a reset, because of rounding differences of batched computation.
+     *
+     * @param tokens The whole prompt
+     * @return The number of tokens that did not have to be read again
+     * @throws IllegalStateException if the session is closed, or the prompt does not fit
+     */
+    public int replacePrompt(int[] tokens) {
+        ensureNotClosed();
+        int contextSize = context.getModelConfig().getContextSize();
+        if (tokens.length > contextSize) {
+            throw new IllegalStateException(String.format("Prompt exceeds context window: %d > %d", tokens.length, contextSize));
+        }
+        if (tokens.length == 0 || model.hasEncoder()) {
+            reset();
+            prefill(tokens);
+            return 0;
+        }
+        
+        int common = cache.commonPrefix(tokens);
+        int reused = cache.rewind(tokens);
+        restart(reused);
+        sampler.acceptPrompt(Arrays.copyOf(tokens, reused));
+        
+        int read = reused;
+        if (cache.needsCheckpoints()) {
+            // Two prompts parted at the first, so a third may too, such as after a system prompt. The second is before
+            // the start of the answer, which templates write another way once the answer is part of the conversation
+            for (int stop : new int[]{common, tokens.length - CHECKPOINT_DISTANCE}) {
+                if (stop - read < CHECKPOINT_DISTANCE || tokens.length - stop < CHECKPOINT_DISTANCE) continue;
+                prefill(Arrays.copyOfRange(tokens, read, stop));
+                cache.checkpoint();
+                read = stop;
+            }
+        }
+        prefill(Arrays.copyOfRange(tokens, read, tokens.length));
+        promptTokens = tokens.length;
+        cache.promptRead();
+        return reused;
     }
     
     /** The encoder reads the input, and the decoder starts a new text that looks at the result */
@@ -299,7 +346,7 @@ public class GenerationSession implements AutoCloseable {
                     }
                 }
                 
-                appendToken(nextToken);
+                cache.append(nextToken);
                 sampleIndex = -1;
                 cachePosition++;
                 generated++;
@@ -322,9 +369,10 @@ public class GenerationSession implements AutoCloseable {
                 System.out.printf("[Session] Generated %d tokens in %.2fms (%.1f tok/s)%n", generated, elapsedNanos / 1_000_000.0, tokensPerSec);
             }
             
-            return new GenerationResult(metrics.getPrefillTokens(), generated, finishReason);
+            return new GenerationResult(reusedTokens + metrics.getPrefillTokens(), generated, finishReason, reusedTokens);
             
         } catch (Exception e) {
+            cache.invalidate();
             throw new InferenceException("Generation failed after " + generated + " tokens", e);
         }
     }
@@ -347,11 +395,15 @@ public class GenerationSession implements AutoCloseable {
      */
     public void reset() {
         ensureNotClosed();
-        context.kvCache().clearKvCache();
+        cache.clear();
+        restart(0);
+    }
+    
+    private void restart(int position) {
         sampler.resetHistory();
-        cachedCount = 0;
         sampleIndex = -1;
-        cachePosition = 0;
+        cachePosition = position;
+        reusedTokens = position;
         promptTokens = 0;
         readyToSample = false;
         metrics.reset();
@@ -395,7 +447,8 @@ public class GenerationSession implements AutoCloseable {
             this.cachePosition = state.getNTokens();
             this.promptTokens = 0;
             this.readyToSample = false; // The state holds no logits
-            this.cachedCount = 0; // Unknown tokens - state only stores position
+            this.reusedTokens = 0;
+            this.cache.invalidate(); // Unknown tokens - state only stores position
             this.sampleIndex = -1;
             
             if (config.verbose()) {
@@ -421,11 +474,6 @@ public class GenerationSession implements AutoCloseable {
         if (closed) {
             throw new IllegalStateException("Session is closed");
         }
-    }
-    
-    private void appendToken(int token) {
-        if (cachedCount == cachedTokens.length) cachedTokens = Arrays.copyOf(cachedTokens, cachedTokens.length * 2);
-        cachedTokens[cachedCount++] = token;
     }
     
     /**
@@ -455,10 +503,10 @@ public class GenerationSession implements AutoCloseable {
             int[] draft = new int[0];
             if (limit > 0) {
                 // Images and audio have no tokens, so a drafter sees only the text after the last of them
-                int from = cachedCount;
-                while (from > 0 && cachedTokens[from - 1] >= 0) from--;
-                int[] history = Arrays.copyOfRange(cachedTokens, from, cachedCount + 1);
-                history[cachedCount - from] = next;
+                int from = cache.count();
+                while (from > 0 && cache.token(from - 1) >= 0) from--;
+                int[] history = Arrays.copyOf(cache.tokens(from), cache.count() - from + 1);
+                history[history.length - 1] = next;
                 draft = drafter.draft(history, limit);
                 if (draft.length > limit) draft = Arrays.copyOf(draft, limit);
             }
@@ -470,14 +518,14 @@ public class GenerationSession implements AutoCloseable {
                 int result = context.decoder().decode(batch);
                 if (result == DECODE_ABORTED) {
                     dropFrom(start + 1, start + 1 + draft.length);
-                    appendToken(next);
+                    cache.append(next);
                     cachePosition++;
                     readyToSample = false;
                     return new int[]{generated, FinishReason.CALLBACK.ordinal()};
                 }
                 if (result != 0) throw new InferenceException("Decode failed at position " + start + " with code: " + result);
             }
-            appendToken(next);
+            cache.append(next);
             cachePosition++;
             sampleIndex = 0;
             if (!proceed) {
@@ -506,7 +554,7 @@ public class GenerationSession implements AutoCloseable {
                 }
                 proceed = callback.test(decoder.decode(model.tokenToBytes(token)));
                 generated++;
-                appendToken(token);
+                cache.append(token);
                 cachePosition++;
                 sampleIndex = i + 1;
                 if (!proceed) {
@@ -542,18 +590,17 @@ public class GenerationSession implements AutoCloseable {
      * @return false if the context is full and no room could be made
      */
     private boolean handleContextManagement() {
-        ContextStrategy.ManagementAction action = contextStrategy.manage(cachePosition, Arrays.copyOf(cachedTokens, cachedCount), context);
+        ContextStrategy.ManagementAction action = contextStrategy.manage(cachePosition, cache.tokens(0), context);
         
         switch (action.type()) {
             case SHIFT_LEFT -> {
                 return shiftContext(action.parameter());
             }
             case CLEAR_CACHE -> {
-                context.kvCache().clearKvCache();
+                cache.clear();
                 metrics.recordContextClear();
                 cachePosition = 0;
                 promptTokens = 0;
-                cachedCount = 0;
                 
                 if (config.verbose()) {
                     System.out.println("[Session] Context cleared");
@@ -587,12 +634,7 @@ public class GenerationSession implements AutoCloseable {
         metrics.recordContextShift();
         cachePosition -= count;
         promptTokens = start;
-        
-        int end = Math.min(start + count, cachedCount);
-        if (start < end) {
-            System.arraycopy(cachedTokens, end, cachedTokens, start, cachedCount - end);
-            cachedCount -= end - start;
-        }
+        cache.discard(start, count);
         
         if (config.verbose()) {
             System.out.printf("[Session] Context shifted: removed %d tokens, position now %d%n", count, cachePosition);
@@ -610,6 +652,7 @@ public class GenerationSession implements AutoCloseable {
         private BatchFactory batchFactory = new DefaultBatchFactory();
         private Drafter drafter;
         private int maxDraftTokens;
+        private PromptCache promptCache;
         
         public Builder model(LlamaModel model) {
             this.model = model;
@@ -674,6 +717,15 @@ public class GenerationSession implements AutoCloseable {
             return this;
         }
         
+        /**
+         * What earlier sessions left in the context, for {@link GenerationSession#replacePrompt}. Without it, the
+         * session only knows its own text.
+         */
+        public Builder promptCache(PromptCache promptCache) {
+            this.promptCache = promptCache;
+            return this;
+        }
+        
         public Builder batchFactory(BatchFactory batchFactory) {
             this.batchFactory = batchFactory;
             return this;
@@ -685,6 +737,9 @@ public class GenerationSession implements AutoCloseable {
             }
             if (context == null) {
                 throw new IllegalStateException("Context is required");
+            }
+            if (promptCache != null && promptCache.context() != context) {
+                throw new IllegalStateException("The prompt cache belongs to another context");
             }
             // Such a context produces embeddings instead of logits, and sampling would end the JVM
             if (context.getModelConfig() != null && context.getModelConfig().isEmbeddings()) {
