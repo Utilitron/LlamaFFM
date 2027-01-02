@@ -191,7 +191,7 @@ public final class ChatPrompt {
     public Message parse(String output, boolean partial) {
         PegArena arena = parser != null ? parser : ContentOnly.PARSER;
         int flags = ParseContext.LENIENT | (partial ? 0 : ParseContext.COMPLETE);
-        ParseContext ctx = new ParseContext(generationPrompt + output, flags);
+        ParseContext ctx = arena.context(generationPrompt + output, flags);
         ParseResult result = arena.parse(ctx);
         if (result.fail() && !(partial && result.end() > 0)) {
             throw new IllegalArgumentException("The model produced output that does not match the expected format");
