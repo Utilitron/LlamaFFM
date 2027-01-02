@@ -20,6 +20,8 @@ public final class PegArena {
     final Map<String, Integer> rules = new HashMap<>();
     int root = Op.INVALID;
     PegTokens tokens = PegTokens.NONE;
+    /** The special tokens that the parsers match, by their text, once {@link #context} has looked for them */
+    private volatile Map<String, Integer> matched;
     
     PegArena() {}
     
@@ -52,6 +54,57 @@ public final class PegArena {
     
     public boolean isEmpty() {
         return parsers.isEmpty();
+    }
+    
+    /**
+     * A context for a text that holds the special tokens as text. The parsers match a token by its id, so each place
+     * with the text of a token that they look for is marked as that token.
+     */
+    public ParseContext context(String text, int flags) {
+        Map<String, Integer> special = matchedTokens();
+        if (special.isEmpty()) return new ParseContext(text, flags);
+        List<String> pieces = new ArrayList<>();
+        List<Integer> ids = new ArrayList<>();
+        int plain = 0;
+        for (int pos = 0; pos < text.length(); ) {
+            String found = null;
+            for (String token : special.keySet()) {
+                if (text.startsWith(token, pos) && (found == null || token.length() > found.length())) found = token;
+            }
+            if (found == null) {
+                pos++;
+                continue;
+            }
+            if (plain < pos) {
+                pieces.add(text.substring(plain, pos));
+                ids.add(-1);
+            }
+            pieces.add(found);
+            ids.add(special.get(found));
+            pos += found.length();
+            plain = pos;
+        }
+        if (plain < text.length()) {
+            pieces.add(text.substring(plain));
+            ids.add(-1);
+        }
+        return ParseContext.ofPieces(pieces.toArray(String[]::new), ids.stream().mapToInt(Integer::intValue).toArray(), flags);
+    }
+    
+    private Map<String, Integer> matchedTokens() {
+        Map<String, Integer> found = matched;
+        if (found != null) return found;
+        Set<Integer> used = new HashSet<>();
+        for (Op parser : parsers) {
+            if (parser instanceof Token t) used.add(t.token());
+            else if (parser instanceof TokenNot t) for (int id : t.tokens()) used.add(id);
+        }
+        found = new HashMap<>();
+        for (Map.Entry<String, Integer> e : tokens.ids().entrySet()) {
+            if (!e.getKey().isEmpty() && used.contains(e.getValue())) found.put(e.getKey(), e.getValue());
+        }
+        matched = found;
+        return found;
     }
     
     /** Parse from the root, at the start of the input */

@@ -1,5 +1,6 @@
 package ffm.llama.chat;
 
+import ffm.llama.chat.peg.PegTokens;
 import ffm.llama.jinja.Template;
 import ffm.llama.json.Json;
 import org.junit.jupiter.api.DynamicTest;
@@ -187,6 +188,43 @@ class AutoParserTest {
                     }
                 }));
             }
+        }
+        return tests;
+    }
+    
+    /** A loaded model brings its special tokens, and llama.cpp's answers must be read the same with them */
+    @TestFactory
+    @SuppressWarnings("unchecked")
+    List<DynamicTest> shouldReadAnswersWithTheModelsSpecialTokens() throws IOException {
+        List<Object> scen = (List<Object>) ((Map<String, Object>) Json.parse(resource("scenarios.json"))).get("scenarios");
+        List<DynamicTest> tests = new ArrayList<>();
+        TreeSet<String> names = new TreeSet<>();
+        for (String name : resource("templates.txt").split("\r?\n")) if (!name.isBlank()) names.add(name);
+        for (String line : resource("dialects.txt").split("\r?\n")) {
+            String[] f = line.split("\t", -1);
+            if (f.length == 2 && !f[1].isEmpty()) names.add(f[0]);
+        }
+        for (String name : names) {
+            tests.add(DynamicTest.dynamicTest(name, () -> {
+                String source = resource("templates/" + name + ".jinja");
+                Map<String, Integer> ids = new LinkedHashMap<>();
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("</?[^<>\\s{}'\"=]+>|\\[/?[A-Z_]+]").matcher(source);
+                while (m.find()) ids.putIfAbsent(m.group(), 1000 + ids.size());
+                ChatTemplate template = ChatTemplate.of(source, "<s>", "</s>").withSpecials(PegTokens.of(ids));
+                List<Object> results = (List<Object>) ((Map<String, Object>) Json.parse(resource("expected/" + name + ".json"))).get("results");
+                for (int i = 0; i < scen.size(); i++) {
+                    Map<String, Object> s = (Map<String, Object>) scen.get(i);
+                    Map<String, Object> e = (Map<String, Object>) results.get(i);
+                    if (e.containsKey("err")) continue;
+                    ChatPrompt p = template.apply(request(s));
+                    for (Object o : (List<Object>) e.get("parses")) {
+                        Map<String, Object> po = (Map<String, Object>) o;
+                        if (!po.containsKey("output")) continue;
+                        String output = (String) po.get("output");
+                        assertEquals(Json.write(po.get("final")), Json.write(parse(p, output, false)), s.get("name") + ": parse of " + output);
+                    }
+                }
+            }));
         }
         return tests;
     }

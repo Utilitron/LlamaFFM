@@ -38,7 +38,10 @@ public final class ParseContext {
         this.flags = flags;
     }
     
-    /** A context for text made of pieces, the pieces that are special tokens marked with their ids, others with -1 */
+    /** Marks the start of a piece that is no special token, so that a token before it ends there */
+    private static final int PLAIN = Integer.MAX_VALUE;
+    
+    /** A context for text made of pieces. A piece that is a special token has its id, and any other piece has -1 */
     public static ParseContext ofPieces(String[] pieces, int[] ids, int flags) {
         byte[][] bytes = new byte[pieces.length][];
         int length = 0;
@@ -50,16 +53,12 @@ public final class ParseContext {
         int[] tokens = new int[length];
         Arrays.fill(tokens, -1);
         int pos = 0;
-        boolean any = false;
         for (int i = 0; i < pieces.length; i++) {
             System.arraycopy(bytes[i], 0, input, pos, bytes[i].length);
-            if (ids[i] >= 0 && bytes[i].length > 0) {
-                tokens[pos] = ids[i];
-                any = true;
-            }
+            if (bytes[i].length > 0) tokens[pos] = ids[i] >= 0 ? ids[i] : PLAIN;
             pos += bytes[i].length;
         }
-        return new ParseContext(input, any ? tokens : new int[0], flags);
+        return new ParseContext(input, tokens, flags);
     }
     
     public AstArena ast() {

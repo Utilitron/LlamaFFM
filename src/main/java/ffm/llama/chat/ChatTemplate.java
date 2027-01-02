@@ -178,6 +178,11 @@ public final class ChatTemplate {
         return new ChatTemplate(Variant.of(patch(mainSource)), tools, bos, eos, special.addBos(), special.addEos(), PegTokens.of(model));
     }
     
+    /** This template for a model with these special tokens */
+    ChatTemplate withSpecials(PegTokens tokens) {
+        return new ChatTemplate(main, toolUse, bosToken, eosToken, addBos, addEos, tokens);
+    }
+    
     /** GPT-OSS's template refuses its own messages without this fix from llama.cpp */
     private static String patch(String source) {
         if (source.contains("<|channel|>") && source.contains("in message.content or")) {
