@@ -30,8 +30,6 @@ try (var llm = new LlmService()) {
 - **More of llama.cpp:** LoRA adapters, speculative decoding, reranking, quantizing and training
 - **[Spring AI](#spring-ai)** chat and embedding models, with tool calling
 
-<!-- TODO before announcing 1.1.0: our own speed numbers, with the GPU, model, quantization and llama.cpp build. -->
-
 ## Quick Start
 
 You need JDK 22 or later, and Git, CMake and a C++ compiler to build llama.cpp. These commands are for Linux.
@@ -121,7 +119,7 @@ Newer builds work without any setup, unless llama.cpp changed one of its paramet
 
 On Windows, use b13800 or newer if your CPU has AMX, such as Intel Xeon from the 4th generation (Sapphire Rapids) on. Older builds corrupt the heap and crash when they close a model whose weights were repacked for AMX, which happens for Q4_0, Q4_1, Q8_0, Q4_K, Q5_K, Q6_K and IQ4_XS weights on the CPU. With an older build, load such models with `ModelConfig` `repackWeights(false)`.
 
-LlamaFFM is tested on the CPU on Linux, Windows (both x64 and arm64) and macOS (arm64), and with 12 llama.cpp releases on Linux. GPU builds are not tested yet. If you try one, please [open an issue](https://github.com/Utilitron/LlamaFFM/issues) and say how it went.
+LlamaFFM is tested on the CPU on Linux, Windows (both x64 and arm64) and macOS (arm64), and with 12 llama.cpp releases on Linux. On a GPU, only Vulkan is tested so far, with a Radeon RX 6650 XT. If you try CUDA, ROCm or Metal, please [open an issue](https://github.com/Utilitron/LlamaFFM/issues) and say how it went.
 
 If nothing fits the library, LlamaFFM refuses to start and says why. If your build lacks something, only that setting or function fails, with an `UnsupportedOperationException` that names it. `LlamaBindings.has("llama_...")` tells whether the library has a function.
 
@@ -512,7 +510,7 @@ The MoE cache test also needs a llama.cpp build with a GPU backend, and `LLAMA_T
 
 Bug reports, questions and pull requests are welcome. Good places to start:
 
-- Try LlamaFFM on macOS, Windows or a GPU and report what happens.
+- Try LlamaFFM with CUDA, ROCm or Metal and report what happens.
 - Add llama.cpp functions that are not covered yet.
 - Improve the documentation and examples.
 
